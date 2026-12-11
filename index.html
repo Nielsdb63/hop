@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101b2b">
+  <title>Hop — Your football story</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Hop home"><span class="brand-mark">H</span><span>hop<span class="brand-dot">.</span></span></a>
+      <p class="side-label">YOUR FOOTBALL LIFE</p>
+      <nav aria-label="Main navigation">
+        <button class="nav-link active" data-view="dashboard"><span>▦</span> Overview</button>
+        <button class="nav-link" data-view="matches"><span>⚽</span> My matches</button>
+        <button class="nav-link" data-view="stadiums"><span>⌖</span> Stadium map</button>
+        <button class="nav-link" data-view="wishlist"><span>♡</span> Wishlist</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="profile-mini"><span class="avatar">H</span><span><b>Football fan</b><small>Your personal groundlog</small></span></div>
+        <small class="local-note">Prototype · saved on this device</small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div><span class="eyebrow">YOUR FOOTBALL JOURNEY</span><h1 id="page-title">Your overview</h1></div>
+        <button class="primary-btn" id="quick-add">＋ Add a match</button>
+      </header>
+
+      <section class="view active" id="dashboard">
+        <div class="welcome-card">
+          <div><span class="eyebrow light">EVERY GROUND HAS A STORY</span><h2>Every match.<br>Every mile. Every memory.</h2><p>Keep track of the football you’ve lived.</p></div>
+          <div class="ball-art" aria-hidden="true">⚽</div>
+        </div>
+        <div class="stats-grid">
+          <article class="stat-card"><span>Matches attended</span><strong id="stat-matches">0</strong><small>Memories made</small></article>
+          <article class="stat-card"><span>Stadiums visited</span><strong id="stat-stadiums">0</strong><small>Grounds explored</small></article>
+          <article class="stat-card"><span>Countries visited</span><strong id="stat-countries">0</strong><small>Football around the world</small></article>
+          <article class="stat-card"><span>On your wishlist</span><strong id="stat-wishlist">0</strong><small>Next adventures</small></article>
+        </div>
+        <div class="section-heading"><div><span class="eyebrow">THE ARCHIVE</span><h2>Recent matches</h2></div><button class="text-btn" data-go="matches">See all →</button></div>
+        <div id="recent-matches" class="match-list empty-state">Your first match is waiting to be added.</div>
+      </section>
+
+      <section class="view" id="matches">
+        <div class="section-heading"><div><span class="eyebrow">YOUR PERSONAL ARCHIVE</span><h2>Matches attended</h2></div><button class="primary-btn" id="matches-add">＋ Add a match</button></div>
+        <div id="all-matches" class="match-list empty-state">No matches yet. Add the first one!</div>
+      </section>
+
+      <section class="view" id="stadiums">
+        <div class="section-heading"><div><span class="eyebrow">YOUR FOOTBALL FOOTPRINT</span><h2>Stadium map</h2></div></div>
+        <div class="map-panel">
+          <div class="map-symbol">⌖</div><h3>Your grounds will appear here</h3>
+          <p>As you add matches with stadium and country details, Hop will build your personal stadium map.</p>
+          <div id="stadium-summary" class="stadium-summary">No stadiums logged yet.</div>
+        </div>
+      </section>
+
+      <section class="view" id="wishlist">
+        <div class="section-heading"><div><span class="eyebrow">DREAM GROUNDS</span><h2>Your stadium wishlist</h2></div></div>
+        <form id="wishlist-form" class="inline-form"><input id="wish-name" placeholder="Stadium name" required><input id="wish-city" placeholder="City / country"><button class="primary-btn">＋ Add stadium</button></form>
+        <div id="wishlist-items" class="wish-list empty-state">Your dream grounds will live here.</div>
+      </section>
+      <footer>HOP <span>·</span> Your football story, one ground at a time.</footer>
+    </main>
+  </div>
+
+  <dialog id="match-dialog">
+    <form id="match-form" method="dialog">
+      <div class="dialog-head"><div><span class="eyebrow">ADD TO YOUR STORY</span><h2>Log a match</h2></div><button type="button" class="close-btn" id="close-dialog" aria-label="Close">×</button></div>
+      <label>Home team<input name="home" required placeholder="e.g. Liverpool"></label>
+      <label>Away team<input name="away" required placeholder="e.g. Arsenal"></label>
+      <div class="form-row"><label>Stadium<input name="stadium" required placeholder="e.g. Anfield"></label><label>City / country<input name="location" placeholder="e.g. Liverpool, England"></label></div>
+      <div class="form-row"><label>Date<input name="date" type="date" required></label><label>Competition<input name="competition" placeholder="e.g. Premier League"></label></div>
+      <label>Score (optional)<input name="score" placeholder="e.g. 2–1"></label>
+      <label>Your rating <select name="rating"><option value="">Not rated</option><option>★★★★★</option><option>★★★★☆</option><option>★★★☆☆</option><option>★★☆☆☆</option><option>★☆☆☆☆</option></select></label>
+      <label>Notes (optional)<textarea name="notes" rows="2" placeholder="The atmosphere, who you went with…"></textarea></label>
+      <div class="dialog-actions"><button type="button" class="secondary-btn" id="cancel-dialog">Cancel</button><button class="primary-btn" value="save">Save match</button></div>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>
