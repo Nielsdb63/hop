@@ -1,5 +1,5 @@
 /* Hop — stadium map
- * Leaflet + CARTO/OpenStreetMap tiles, Nominatim (OpenStreetMap) for geocoding.
+ * Leaflet + OpenStreetMap tiles, Nominatim (OpenStreetMap) for geocoding.
  * Loaded BEFORE app.js. Relies on app.js globals (data, save, $, escapeHtml) only at call time.
  *
  * data.places[key] = { lat, lng, source: "auto" | "manual" }  -> a located stadium
@@ -108,10 +108,9 @@ function initMap() {
     return false;
   }
   map = L.map("map", { worldCopyJump: true }).setView([50, 10], 4);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    subdomains: "abcd",
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>'
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).addTo(map);
   visitedLayer = L.layerGroup().addTo(map);
   wishLayer = L.layerGroup().addTo(map);
