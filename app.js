@@ -1,5 +1,6 @@
 const STORE = "hop-prototype-v1";
 let data = JSON.parse(localStorage.getItem(STORE) || '{"matches":[],"wishlist":[]}');
+data.matches ||= []; data.wishlist ||= []; data.places ||= {}; // places = cached stadium coordinates (see map.js)
 const $ = s => document.querySelector(s);
 const save = () => { localStorage.setItem(STORE, JSON.stringify(data)); render(); };
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -7,6 +8,7 @@ function showView(name) {
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === name));
   document.querySelectorAll(".nav-link").forEach(b => b.classList.toggle("active", b.dataset.view === name));
   $("#page-title").textContent = ({dashboard:"Your overview",matches:"My matches",stadiums:"Stadium map",wishlist:"Your wishlist"})[name];
+  if (name === "stadiums") onStadiumViewShown();
 }
 document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
 document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => showView(b.dataset.go)));
@@ -48,5 +50,6 @@ function render() {
   $("#wishlist-items").classList.toggle("empty-state", data.wishlist.length === 0);
   $("#wishlist-items").innerHTML = data.wishlist.length ? data.wishlist.map((w,i)=>`<article class="wish-card"><div><b>${escapeHtml(w.name)}</b><small>${escapeHtml(w.city || "Location not added")}</small></div><button class="remove-btn" data-remove="${i}" aria-label="Remove ${escapeHtml(w.name)}">Remove</button></article>`).join("") : "Your dream grounds will live here.";
   document.querySelectorAll("[data-remove]").forEach(b => b.addEventListener("click",()=>{data.wishlist.splice(Number(b.dataset.remove),1);save();}));
+  refreshMap();
 }
 render();

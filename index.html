@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101b2b">
   <title>Hop — Your football story</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="styles.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 </head>
 <body>
   <div class="app-shell">
@@ -52,11 +54,16 @@
 
       <section class="view" id="stadiums">
         <div class="section-heading"><div><span class="eyebrow">YOUR FOOTBALL FOOTPRINT</span><h2>Stadium map</h2></div></div>
-        <div class="map-panel">
-          <div class="map-symbol">⌖</div><h3>Your grounds will appear here</h3>
-          <p>As you add matches with stadium and country details, Hop will build your personal stadium map.</p>
+        <div class="map-toolbar">
           <div id="stadium-summary" class="stadium-summary">No stadiums logged yet.</div>
+          <label class="map-toggle"><input type="checkbox" id="toggle-wishlist" checked> Show wishlist</label>
         </div>
+        <div class="map-card">
+          <div id="map" role="application" aria-label="Map of the stadiums you have visited"></div>
+          <div id="pick-banner" class="pick-banner" hidden><span id="pick-text"></span><button type="button" class="secondary-btn sm" id="pick-cancel">Cancel</button></div>
+          <div id="map-empty" class="map-empty"><div><div class="map-symbol">⌖</div><h3>Your grounds will appear here</h3><p>Log a match and Hop will pin its stadium on the map.</p></div></div>
+        </div>
+        <div id="ground-list" class="ground-list"></div>
       </section>
 
       <section class="view" id="wishlist">
@@ -81,6 +88,7 @@
       <div class="dialog-actions"><button type="button" class="secondary-btn" id="cancel-dialog">Cancel</button><button class="primary-btn" value="save">Save match</button></div>
     </form>
   </dialog>
+  <script src="map.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
