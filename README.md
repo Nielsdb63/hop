@@ -11,16 +11,19 @@ Open `index.html` in a modern browser, or visit the GitHub Pages site. No build 
 - Basic match/stadium/country counters
 - Interactive stadium map (Leaflet + OpenStreetMap). Stadiums are located automatically via Nominatim when you log a match; pins can be dragged or placed by hand if the lookup is wrong
 - Stadium wishlist
+- Per match: score, kick-off time, attendance, 1st/2nd leg, goals (scorer, minute, penalty/own goal), line-ups; per stadium: capacity. Matches can be edited and deleted
+- Fun facts page: goals seen, crowds, top scorers, players and teams seen most, fullest and biggest stadiums, and more
 - Private login (Supabase) and online storage, so your data is the same on every device
 
 ## How it works
 - Matches, stadiums, wishlist and map coordinates are stored in Supabase (Postgres). The tables and the Row Level Security rules are in `supabase/schema.sql`: every row can only be read or changed by the logged-in owner.
+- Run the SQL files in `supabase/` in order (`schema.sql`, then `002_match_details.sql`).
 - `config.js` holds the Supabase URL and the *publishable* key. That key is meant to be public; the security comes from the login and the RLS rules.
 - Sign-ups are switched off in Supabase, so only your own account exists.
 - Free Supabase projects pause after 7 days without activity; opening the site counts as activity.
 
 ## Next development steps
-1. Fun facts and lists (most visited ground, countries, goals seen, ...).
+1. More fun facts (distances travelled, per-season and per-competition stats, ...).
 2. Connect `hop.nielsdenbesten.nl`.
 
 Never commit passwords, API secret keys, or service-role keys to this public repository.

@@ -1,12 +1,22 @@
 /* Hop — Supabase client and data access.
- * Every row is owned by the logged-in user and protected by Row Level Security (supabase/schema.sql).
- * Loaded after config.js and before map.js / app.js. */
+ * Every row is owned by the logged-in user and protected by Row Level Security (supabase/*.sql).
+ * Loaded after config.js and before map.js / facts.js / app.js. */
 
 const sb = (typeof supabase !== "undefined" && typeof SUPABASE_URL !== "undefined")
   ? supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
   : null;
 
 const unwrap = ({ data, error }) => { if (error) throw error; return data; };
+
+// Supabase returns at most 1000 rows per request, so read big tables page by page.
+async function fetchAll(table) {
+  const size = 1000, out = [];
+  for (let from = 0; ; from += size) {
+    const rows = unwrap(await sb.from(table).select("*").order("id").range(from, from + size - 1));
+    out.push(...rows);
+    if (rows.length < size) return out;
+  }
+}
 
 const db = {
   ready: !!sb,
@@ -16,18 +26,36 @@ const db = {
   signOut: () => sb.auth.signOut(),
   onAuth: cb => sb.auth.onAuthStateChange(cb),
 
-  // read everything (a personal match log is tiny)
+  // read everything (a personal match log is small)
   async load() {
-    const [stadiums, matches] = await Promise.all([
-      sb.from("stadiums").select("*").order("name"),
-      sb.from("matches").select("*").order("match_date", { ascending: false }).order("created_at", { ascending: false })
-    ]);
-    return { stadiums: unwrap(stadiums), matches: unwrap(matches) };
+    const [stadiums, matches, players, appearances, goals] = await Promise.all(
+      ["stadiums", "matches", "players", "appearances", "goals"].map(fetchAll));
+    return { stadiums, matches, players, appearances, goals };
   },
+  loadPlayers: () => fetchAll("players"),
+  loadStadiums: () => fetchAll("stadiums"),
 
-  // write (user_id is filled in by the database from the login)
+  // stadiums
   insertStadium: row => sb.from("stadiums").insert(row).select().single().then(unwrap),
   updateStadium: (id, patch) => sb.from("stadiums").update(patch).eq("id", id).select().single().then(unwrap),
   deleteStadium: id => sb.from("stadiums").delete().eq("id", id).then(unwrap),
-  insertMatch: row => sb.from("matches").insert(row).select().single().then(unwrap)
+
+  // matches (deleting a match also deletes its goals and appearances in the database)
+  insertMatch: row => sb.from("matches").insert(row).select().single().then(unwrap),
+  updateMatch: (id, patch) => sb.from("matches").update(patch).eq("id", id).select().single().then(unwrap),
+  deleteMatch: id => sb.from("matches").delete().eq("id", id).then(unwrap),
+
+  // players
+  insertPlayers: rows => sb.from("players").insert(rows).select().then(unwrap),
+
+  // replace a match's line-ups and goals (when editing) or add them (new match)
+  async saveMatchChildren(matchId, appearances, goals, replace) {
+    if (replace) {
+      unwrap(await sb.from("appearances").delete().eq("match_id", matchId));
+      unwrap(await sb.from("goals").delete().eq("match_id", matchId));
+    }
+    const a = appearances.length ? unwrap(await sb.from("appearances").insert(appearances).select()) : [];
+    const g = goals.length ? unwrap(await sb.from("goals").insert(goals).select()) : [];
+    return { appearances: a, goals: g };
+  }
 };

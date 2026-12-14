@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101b2b">
   <title>Hop — Your football story</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
 </head>
@@ -32,6 +32,7 @@
         <button class="nav-link active" data-view="dashboard"><span>▦</span> Overview</button>
         <button class="nav-link" data-view="matches"><span>⚽</span> My matches</button>
         <button class="nav-link" data-view="stadiums"><span>⌖</span> Stadium map</button>
+        <button class="nav-link" data-view="facts"><span>✦</span> Fun facts</button>
         <button class="nav-link" data-view="wishlist"><span>♡</span> Wishlist</button>
       </nav>
       <div class="sidebar-bottom">
@@ -81,6 +82,11 @@
         <div id="ground-list" class="ground-list"></div>
       </section>
 
+      <section class="view" id="facts">
+        <div class="section-heading"><div><span class="eyebrow">THE NUMBERS BEHIND THE MATCHES</span><h2>Fun facts</h2></div></div>
+        <div id="facts-body"></div>
+      </section>
+
       <section class="view" id="wishlist">
         <div class="section-heading"><div><span class="eyebrow">DREAM GROUNDS</span><h2>Your stadium wishlist</h2></div></div>
         <form id="wishlist-form" class="inline-form"><input id="wish-name" placeholder="Stadium name" required><input id="wish-city" placeholder="City"><input id="wish-country" placeholder="Country"><button class="primary-btn">＋ Add stadium</button></form>
@@ -92,22 +98,41 @@
 
   <dialog id="match-dialog">
     <form id="match-form" method="dialog">
-      <div class="dialog-head"><div><span class="eyebrow">ADD TO YOUR STORY</span><h2>Log a match</h2></div><button type="button" class="close-btn" id="close-dialog" aria-label="Close">×</button></div>
+      <div class="dialog-head"><div><span class="eyebrow">ADD TO YOUR STORY</span><h2 id="dialog-title">Log a match</h2></div><button type="button" class="close-btn" id="close-dialog" aria-label="Close">×</button></div>
       <label>Home team<input name="home" required placeholder="e.g. Liverpool"></label>
       <label>Away team<input name="away" required placeholder="e.g. Arsenal"></label>
       <div class="form-row"><label>Stadium<input name="stadium" required placeholder="e.g. Anfield"></label><label>City<input name="city" placeholder="e.g. Liverpool"></label></div>
       <div class="form-row"><label>Country<input name="country" placeholder="e.g. England"></label><label>Competition<input name="competition" placeholder="e.g. Premier League"></label></div>
       <div class="form-row"><label>Date<input name="date" type="date" required></label><label>Score (optional)<span class="score-inputs"><input name="home_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Home" aria-label="Home score"><b>–</b><input name="away_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Away" aria-label="Away score"></span></label></div>
+
+      <details class="more" id="more-details"><summary>Kick-off, crowd, leg &amp; stadium capacity</summary>
+        <div class="form-row"><label>Kick-off time<input name="kickoff" type="time"></label><label>Two-legged tie?<select name="leg"><option value="">No, a single match</option><option value="1">1st leg</option><option value="2">2nd leg</option></select></label></div>
+        <div class="form-row"><label>Attendance<input name="attendance" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 53000"></label><label>Stadium capacity<input name="capacity" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 61276"></label></div>
+      </details>
+
+      <details class="more" id="more-goals"><summary>Goals</summary>
+        <p class="hint">Pick the team the goal <b>counts for</b>. For an own goal, choose the team that benefited. Minutes like 67 or 45+2.</p>
+        <div id="goal-rows"></div>
+        <button type="button" class="secondary-btn sm" id="add-goal">＋ Add goal</button>
+      </details>
+
+      <details class="more" id="more-players"><summary>Players</summary>
+        <p class="hint">One name per line. Goal scorers are added automatically.</p>
+        <div class="form-row"><label>Home players<textarea name="home_players" rows="6" placeholder="One per line"></textarea></label><label>Away players<textarea name="away_players" rows="6" placeholder="One per line"></textarea></label></div>
+      </details>
+
       <label>Your rating <select name="rating"><option value="">Not rated</option><option value="5">★★★★★</option><option value="4">★★★★☆</option><option value="3">★★★☆☆</option><option value="2">★★☆☆☆</option><option value="1">★☆☆☆☆</option></select></label>
       <label>Notes (optional)<textarea name="notes" rows="2" placeholder="The atmosphere, who you went with…"></textarea></label>
       <p id="form-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions"><button type="button" class="secondary-btn" id="cancel-dialog">Cancel</button><button class="primary-btn" id="save-match">Save match</button></div>
     </form>
+    <datalist id="player-list"></datalist>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="config.js?v=4"></script>
-  <script src="db.js?v=4"></script>
-  <script src="map.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="config.js?v=5"></script>
+  <script src="db.js?v=5"></script>
+  <script src="map.js?v=5"></script>
+  <script src="facts.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

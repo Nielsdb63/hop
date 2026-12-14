@@ -1,11 +1,14 @@
-/* Hop — app shell, login and rendering.
- * Data lives in Supabase (db.js); the map lives in map.js. Nothing is stored in the browser except the login session. */
+/* Hop — app shell, login, forms and rendering.
+ * Data lives in Supabase (db.js); the map lives in map.js; fun facts in facts.js.
+ * Nothing is stored in the browser except the login session. */
 
 const $ = s => document.querySelector(s);
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-let state = { stadiums: [], matches: [] };
-let currentUserId; // undefined until the first auth event, then a user id or null
+const emptyState = () => ({ stadiums: [], matches: [], players: [], appearances: [], goals: [] });
+let state = emptyState();
+let currentUserId;   // undefined until the first auth event, then a user id or null
+let editingId = null; // id of the match being edited, or null when logging a new one
 
 /* ---------- helpers ---------- */
 
@@ -17,12 +20,15 @@ const findStadiumByName = name => state.stadiums.find(s => keyOf(s.name) === key
 const placeText = s => [s && s.city, s && s.country].filter(Boolean).join(", ");
 const scoreText = m => (m.home_score == null || m.away_score == null) ? "" : `${m.home_score}–${m.away_score}`;
 const stars = n => n ? "★".repeat(n) + "☆".repeat(5 - n) : "";
+const timeText = t => t ? String(t).slice(0, 5) : "";
+const legText = leg => leg === 1 ? "1st leg" : leg === 2 ? "2nd leg" : "";
+const opposite = side => side === "home" ? "away" : "home";
 function fmtDate(d) {
   const t = new Date(d + "T00:00:00");
   return isNaN(t) ? String(d) : t.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 function sortState() {
-  state.matches.sort((a, b) => b.match_date.localeCompare(a.match_date) || b.created_at.localeCompare(a.created_at));
+  state.matches.sort((a, b) => b.match_date.localeCompare(a.match_date) || (b.kickoff_time || "").localeCompare(a.kickoff_time || "") || b.created_at.localeCompare(a.created_at));
   state.stadiums.sort((a, b) => a.name.localeCompare(b.name));
 }
 let toastTimer;
@@ -33,46 +39,173 @@ function showError(msg) {
   toastTimer = setTimeout(() => { t.hidden = true; }, 7000);
 }
 
-/* ---------- navigation & dialog ---------- */
+/* ---------- navigation ---------- */
 
 function showView(name) {
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === name));
   document.querySelectorAll(".nav-link").forEach(b => b.classList.toggle("active", b.dataset.view === name));
-  $("#page-title").textContent = ({dashboard:"Your overview",matches:"My matches",stadiums:"Stadium map",wishlist:"Your wishlist"})[name];
+  $("#page-title").textContent = ({dashboard:"Your overview",matches:"My matches",stadiums:"Stadium map",facts:"Fun facts",wishlist:"Your wishlist"})[name];
   if (name === "stadiums") onStadiumViewShown();
 }
 document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
 document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => showView(b.dataset.go)));
 
+/* ---------- the match dialog ---------- */
+
 const dialog = $("#match-dialog");
-function openDialog() {
-  $("#match-form").reset();
+const form = $("#match-form");
+
+function goalRowHtml(g = {}) {
+  const sel = (v, cur) => (v === cur ? " selected" : "");
+  return `<div class="goal-row">
+    <select name="g_side" aria-label="Team the goal counts for"><option value="home"${sel("home", g.side)}>Home</option><option value="away"${sel("away", g.side)}>Away</option></select>
+    <input name="g_player" list="player-list" placeholder="Scorer" value="${escapeHtml(g.player || "")}" aria-label="Scorer" autocomplete="off">
+    <input name="g_minute" placeholder="Min" value="${escapeHtml(g.minute || "")}" aria-label="Minute, e.g. 67 or 45+2" autocomplete="off">
+    <select name="g_kind" aria-label="Type"><option value="goal"${sel("goal", g.kind)}>Goal</option><option value="penalty"${sel("penalty", g.kind)}>Penalty</option><option value="own_goal"${sel("own_goal", g.kind)}>Own goal</option></select>
+    <button type="button" class="remove-btn" data-remove-goal aria-label="Remove this goal">×</button>
+  </div>`;
+}
+
+function fillPlayerList() {
+  $("#player-list").innerHTML = state.players.map(p => `<option value="${escapeHtml(p.name)}"></option>`).join("");
+}
+
+function populateForm(m) {
+  const s = stadiumById(m.stadium_id) || {};
+  const pn = new Map(state.players.map(p => [p.id, p.name]));
+  const set = (name, v) => { form.elements[name].value = v ?? ""; };
+  set("home", m.home_team); set("away", m.away_team);
+  set("stadium", s.name); set("city", s.city); set("country", s.country); set("capacity", s.capacity);
+  set("competition", m.competition); set("date", m.match_date);
+  set("home_score", m.home_score); set("away_score", m.away_score);
+  set("kickoff", timeText(m.kickoff_time)); set("leg", m.leg); set("attendance", m.attendance);
+  set("rating", m.rating); set("notes", m.notes);
+  const names = side => state.appearances.filter(a => a.match_id === m.id && a.side === side).map(a => pn.get(a.player_id)).filter(Boolean).join("\n");
+  set("home_players", names("home")); set("away_players", names("away"));
+  const gs = state.goals.filter(g => g.match_id === m.id).sort((a, b) => (a.minute ?? 999) - (b.minute ?? 999) || (a.stoppage || 0) - (b.stoppage || 0));
+  $("#goal-rows").innerHTML = gs.map(g => goalRowHtml({ side: g.side, player: pn.get(g.player_id) || "", minute: g.minute == null ? "" : g.minute + (g.stoppage ? "+" + g.stoppage : ""), kind: g.kind })).join("");
+}
+
+function openDialog(match) {
+  editingId = match ? match.id : null;
+  form.reset();
+  $("#goal-rows").innerHTML = "";
   $("#form-error").hidden = true;
+  $("#dialog-title").textContent = match ? "Edit match" : "Log a match";
+  $("#save-match").textContent = match ? "Save changes" : "Save match";
+  fillPlayerList();
+  if (match) populateForm(match);
+  // open the optional sections only when they hold something
+  const filled = (...names) => names.some(n => String(form.elements[n].value).trim() !== "");
+  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity");
+  $("#more-goals").open = !!$("#goal-rows").children.length;
+  $("#more-players").open = filled("home_players", "away_players");
   dialog.showModal();
 }
-$("#quick-add").addEventListener("click", openDialog);
-$("#matches-add").addEventListener("click", openDialog);
+$("#quick-add").addEventListener("click", () => openDialog());
+$("#matches-add").addEventListener("click", () => openDialog());
 $("#close-dialog").addEventListener("click", () => dialog.close());
 $("#cancel-dialog").addEventListener("click", () => dialog.close());
+$("#add-goal").addEventListener("click", () => {
+  $("#goal-rows").insertAdjacentHTML("beforeend", goalRowHtml());
+  $("#goal-rows").lastElementChild.querySelector("[name=g_player]").focus();
+});
+$("#goal-rows").addEventListener("click", e => { const b = e.target.closest("[data-remove-goal]"); if (b) b.closest(".goal-row").remove(); });
+
+// Typing a stadium we already know fills in its city, country and capacity.
+form.elements.stadium.addEventListener("change", () => {
+  const s = findStadiumByName(form.elements.stadium.value);
+  if (!s) return;
+  if (!form.elements.city.value) form.elements.city.value = s.city || "";
+  if (!form.elements.country.value) form.elements.country.value = s.country || "";
+  if (!form.elements.capacity.value && s.capacity) form.elements.capacity.value = s.capacity;
+});
+
+/* ---------- reading & checking the form ---------- */
+
+function parseMinute(raw) {
+  if (!raw) return { minute: null, stoppage: null };
+  const m = /^(\d{1,3})(?:\s*\+\s*(\d{1,2}))?$/.exec(raw);
+  if (!m || Number(m[1]) > 150 || (m[2] && Number(m[2]) > 30)) return null;
+  return { minute: Number(m[1]), stoppage: m[2] && Number(m[2]) > 0 ? Number(m[2]) : null };
+}
+
+function readForm() {
+  const f = Object.fromEntries(new FormData(form));
+  const int = (v, min, max) => {
+    if (v === "" || v == null) return null;
+    const n = Number(v);
+    return Number.isInteger(n) && n >= min && n <= max ? n : NaN;
+  };
+  const hs = int(f.home_score, 0, 99), as = int(f.away_score, 0, 99);
+  if (Number.isNaN(hs) || Number.isNaN(as) || (hs === null) !== (as === null)) return { error: "Enter both scores as whole numbers, or leave both empty." };
+  const attendance = int(f.attendance, 0, 1000000);
+  if (Number.isNaN(attendance)) return { error: "Attendance must be a whole number." };
+  const capacity = int(f.capacity, 1, 1000000);
+  if (Number.isNaN(capacity)) return { error: "Stadium capacity must be a whole number." };
+
+  const goals = [];
+  for (const row of form.querySelectorAll(".goal-row")) {
+    const player = normName(row.querySelector("[name=g_player]").value);
+    const minuteRaw = row.querySelector("[name=g_minute]").value.trim();
+    if (!player && !minuteRaw) continue; // ignore empty rows
+    if (!player) return { error: "Each goal needs a scorer." };
+    const mm = parseMinute(minuteRaw);
+    if (!mm) return { error: `“${minuteRaw}” isn’t a valid minute. Use e.g. 67 or 45+2.` };
+    goals.push({ side: row.querySelector("[name=g_side]").value, player, ...mm, kind: row.querySelector("[name=g_kind]").value });
+  }
+  if (goals.length && hs === null) return { error: "You entered goals but no score. Add the final score too." };
+  if (hs !== null) {
+    const h = goals.filter(g => g.side === "home").length, a = goals.filter(g => g.side === "away").length;
+    if (h > hs || a > as) return { error: `You entered ${h}–${a} in goals, but the score is ${hs}–${as}.` };
+  }
+
+  // Line-ups: the typed lists first, then any scorer who isn't listed yet.
+  const lines = t => String(t || "").split("\n").map(normName).filter(Boolean);
+  const seen = new Map();
+  lines(f.home_players).forEach(n => { if (!seen.has(keyOf(n))) seen.set(keyOf(n), { name: n, side: "home" }); });
+  lines(f.away_players).forEach(n => { if (!seen.has(keyOf(n))) seen.set(keyOf(n), { name: n, side: "away" }); });
+  goals.forEach(g => { if (!seen.has(keyOf(g.player))) seen.set(keyOf(g.player), { name: g.player, side: g.kind === "own_goal" ? opposite(g.side) : g.side }); });
+
+  return {
+    stadium: { name: f.stadium, city: normName(f.city), country: normName(f.country), capacity },
+    match: {
+      match_date: f.date,
+      home_team: normName(f.home),
+      away_team: normName(f.away),
+      home_score: hs,
+      away_score: as,
+      competition: normName(f.competition) || null,
+      kickoff_time: f.kickoff || null,
+      attendance,
+      leg: f.leg ? Number(f.leg) : null,
+      rating: f.rating ? Number(f.rating) : null,
+      notes: f.notes.trim() || null
+    },
+    goals,
+    appearances: [...seen.values()]
+  };
+}
 
 /* ---------- saving ---------- */
 
 // Find the stadium by name (case-insensitive) or create it. Keeps one row per ground.
-async function ensureStadium({ name, city, country }) {
+async function ensureStadium({ name, city, country, capacity }) {
   let s = findStadiumByName(name);
   if (s) {
     const patch = {};
     if (!s.city && city) patch.city = city;
     if (!s.country && country) patch.country = country;
+    if (capacity != null && s.capacity !== capacity) patch.capacity = capacity;
     if (s.wishlisted) patch.wishlisted = false; // visited now, so no longer a wish
     if (Object.keys(patch).length) Object.assign(s, await db.updateStadium(s.id, patch));
     return s;
   }
   try {
-    s = await db.insertStadium({ name: normName(name), city: city || null, country: country || null, wishlisted: false });
+    s = await db.insertStadium({ name: normName(name), city: city || null, country: country || null, capacity, wishlisted: false });
   } catch (err) {
     if (err.code === "23505") { // created meanwhile (e.g. on another device): reload and reuse it
-      state.stadiums = (await db.load()).stadiums;
+      state.stadiums = await db.loadStadiums();
       s = findStadiumByName(name);
       if (s) return s;
     }
@@ -82,35 +215,60 @@ async function ensureStadium({ name, city, country }) {
   return s;
 }
 
-$("#match-form").addEventListener("submit", async e => {
+// Make sure every name has a player row; returns a Map of lower-case name -> player.
+// Names that differ only in case or spacing ("salah" / "Salah") are one player; the first spelling wins.
+async function ensurePlayers(names) {
+  const wanted = new Map();
+  names.forEach(n => { if (!wanted.has(keyOf(n))) wanted.set(keyOf(n), normName(n)); });
+  const index = () => new Map(state.players.map(p => [keyOf(p.name), p]));
+  const missing = () => [...wanted].filter(([k]) => !index().has(k)).map(([, n]) => n);
+  if (missing().length) {
+    try {
+      state.players.push(...await db.insertPlayers(missing().map(name => ({ name }))));
+    } catch (err) {
+      if (err.code !== "23505") throw err;
+      state.players = await db.loadPlayers(); // someone added one meanwhile: reload, add what's left
+      if (missing().length) state.players.push(...await db.insertPlayers(missing().map(name => ({ name }))));
+    }
+  }
+  return index();
+}
+
+// A ground with no matches and not on the wishlist has no reason to exist.
+async function cleanupStadiums() {
+  const used = new Set(state.matches.map(m => m.stadium_id));
+  for (const s of state.stadiums.filter(x => !used.has(x.id) && !x.wishlisted)) {
+    try { await db.deleteStadium(s.id); state.stadiums = state.stadiums.filter(x => x.id !== s.id); }
+    catch (err) { console.warn("Hop: couldn't remove unused stadium", s.name, err); }
+  }
+}
+
+form.addEventListener("submit", async e => {
   e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.currentTarget));
   const errBox = $("#form-error"), btn = $("#save-match");
   errBox.hidden = true;
-
-  const hs = f.home_score === "" ? null : Number(f.home_score);
-  const as = f.away_score === "" ? null : Number(f.away_score);
-  if ((hs === null) !== (as === null) || [hs, as].some(v => v !== null && (!Number.isInteger(v) || v < 0))) {
-    errBox.textContent = "Enter both scores as whole numbers, or leave both empty.";
-    errBox.hidden = false;
-    return;
-  }
+  const parsed = readForm();
+  if (parsed.error) { errBox.textContent = parsed.error; errBox.hidden = false; return; }
 
   btn.disabled = true; btn.textContent = "Saving…";
   try {
-    const st = await ensureStadium({ name: f.stadium, city: normName(f.city), country: normName(f.country) });
-    const row = await db.insertMatch({
-      stadium_id: st.id,
-      match_date: f.date,
-      home_team: normName(f.home),
-      away_team: normName(f.away),
-      home_score: hs,
-      away_score: as,
-      competition: normName(f.competition) || null,
-      rating: f.rating ? Number(f.rating) : null,
-      notes: f.notes.trim() || null
-    });
-    state.matches.push(row);
+    const st = await ensureStadium(parsed.stadium);
+    const matchRow = { ...parsed.match, stadium_id: st.id };
+    const row = editingId ? await db.updateMatch(editingId, matchRow) : await db.insertMatch(matchRow);
+
+    const names = [...parsed.appearances.map(a => a.name), ...parsed.goals.map(g => g.player)];
+    const players = names.length ? await ensurePlayers(names) : new Map();
+    const kids = await db.saveMatchChildren(
+      row.id,
+      parsed.appearances.map(a => ({ match_id: row.id, player_id: players.get(keyOf(a.name)).id, side: a.side })),
+      parsed.goals.map(g => ({ match_id: row.id, player_id: players.get(keyOf(g.player)).id, side: g.side, minute: g.minute, stoppage: g.stoppage, kind: g.kind })),
+      !!editingId
+    );
+
+    state.matches = state.matches.filter(m => m.id !== row.id).concat(row);
+    state.appearances = state.appearances.filter(a => a.match_id !== row.id).concat(kids.appearances);
+    state.goals = state.goals.filter(g => g.match_id !== row.id).concat(kids.goals);
+    await cleanupStadiums(); // e.g. the old ground after changing a match's stadium
     sortState();
     render();
     dialog.close();
@@ -119,13 +277,36 @@ $("#match-form").addEventListener("submit", async e => {
     errBox.textContent = "Couldn’t save: " + errMsg(err);
     errBox.hidden = false;
   } finally {
-    btn.disabled = false; btn.textContent = "Save match";
+    btn.disabled = false; btn.textContent = editingId ? "Save changes" : "Save match";
   }
 });
 
+async function deleteMatch(id) {
+  const m = state.matches.find(x => x.id === id);
+  if (!m || !confirm(`Delete ${m.home_team} v ${m.away_team} (${fmtDate(m.match_date)})? This can’t be undone.`)) return;
+  try {
+    await db.deleteMatch(id); // its goals and line-ups go with it
+    state.matches = state.matches.filter(x => x.id !== id);
+    state.goals = state.goals.filter(g => g.match_id !== id);
+    state.appearances = state.appearances.filter(a => a.match_id !== id);
+    await cleanupStadiums();
+    render();
+  } catch (err) {
+    showError("Couldn’t delete the match: " + errMsg(err));
+  }
+}
+
+document.addEventListener("click", e => {
+  const ed = e.target.closest("[data-edit]"), del = e.target.closest("[data-delete]");
+  if (ed) { const m = state.matches.find(x => x.id === ed.dataset.edit); if (m) openDialog(m); }
+  else if (del) deleteMatch(del.dataset.delete);
+});
+
+/* ---------- wishlist ---------- */
+
 $("#wishlist-form").addEventListener("submit", async e => {
   e.preventDefault();
-  const form = e.currentTarget;
+  const wform = e.currentTarget;
   const name = normName($("#wish-name").value);
   if (!name) return;
   const city = normName($("#wish-city").value), country = normName($("#wish-country").value);
@@ -139,7 +320,7 @@ $("#wishlist-form").addEventListener("submit", async e => {
       state.stadiums.push(await db.insertStadium({ name, city: city || null, country: country || null, wishlisted: true }));
     }
     sortState();
-    form.reset();
+    wform.reset();
     render();
   } catch (err) {
     showError("Couldn’t save the stadium: " + errMsg(err));
@@ -159,11 +340,27 @@ async function removeWish(id) {
 
 /* ---------- rendering ---------- */
 
+const goalSuffix = g => g.kind === "penalty" ? " (pen)" : g.kind === "own_goal" ? " (og)" : "";
+const minuteText = g => g.minute == null ? "" : `${g.minute}${g.stoppage ? "+" + g.stoppage : ""}'`;
+
+function goalsHtml(m) {
+  const pn = new Map(state.players.map(p => [p.id, p.name]));
+  const gs = state.goals.filter(g => g.match_id === m.id).sort((a, b) => (a.minute ?? 999) - (b.minute ?? 999) || (a.stoppage || 0) - (b.stoppage || 0));
+  return ["home", "away"].map(side => {
+    const list = gs.filter(g => g.side === side);
+    if (!list.length) return "";
+    const team = side === "home" ? m.home_team : m.away_team;
+    return `<div class="goal-line">⚽ <b>${escapeHtml(team)}</b> ${list.map(g => escapeHtml(`${minuteText(g)} ${pn.get(g.player_id) || "?"}${goalSuffix(g)}`.trim())).join(", ")}</div>`;
+  }).join("");
+}
+
 function matchCard(m) {
   const s = stadiumById(m.stadium_id);
   const where = s ? escapeHtml(s.name) + (placeText(s) ? " · " + escapeHtml(placeText(s)) : "") : "";
   const score = scoreText(m);
-  return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${escapeHtml(fmtDate(m.match_date))}${m.competition ? " · " + escapeHtml(m.competition) : ""}${m.rating ? " · " + stars(m.rating) : ""}</div></div>${score ? `<div class="match-score">${escapeHtml(score)}</div>` : ""}</article>`;
+  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.competition, legText(m.leg),
+    m.attendance != null && fmtInt(m.attendance) + " fans", stars(m.rating)].filter(Boolean).map(escapeHtml).join(" · ");
+  return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${goalsHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}</div>` : ""}</article>`;
 }
 
 function render() {
@@ -192,6 +389,7 @@ function render() {
     : "Your dream grounds will live here.";
   document.querySelectorAll("[data-remove]").forEach(b => b.addEventListener("click", () => { b.disabled = true; removeWish(b.dataset.remove); }));
 
+  renderFacts();
   refreshMap();
 }
 
@@ -225,10 +423,11 @@ async function enter(user) {
 }
 
 function leave() {
-  state = { stadiums: [], matches: [] };
+  state = emptyState();
   document.body.dataset.auth = "out";
   $("#user-email").textContent = "";
   $("#login-form").reset();
+  if (dialog.open) dialog.close();
   resetMap();
   showView("dashboard");
   render();

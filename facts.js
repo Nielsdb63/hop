@@ -1,0 +1,85 @@
+/* Hop — fun facts. Pure calculations over `state` (see app.js); only shows what the data supports.
+ * Loaded before app.js; everything here runs at call time. */
+
+const fmtInt = n => Number(n).toLocaleString("en-GB");
+const topN = (rows, n) => rows.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, n);
+const plural = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
+const vs = m => `${m.home_team} v ${m.away_team}`;
+
+function computeFacts() {
+  const { matches, goals, appearances } = state;
+  const playerName = new Map(state.players.map(p => [p.id, p.name]));
+  const cards = [], lists = [];
+  const addList = (title, rows) => { if (rows.length) lists.push({ title, rows }); };
+
+  /* ---- scores ---- */
+  const scored = matches.filter(m => m.home_score != null && m.away_score != null);
+  if (scored.length) {
+    const total = scored.reduce((n, m) => n + m.home_score + m.away_score, 0);
+    cards.push({ label: "Goals seen", value: fmtInt(total), sub: `in ${plural(scored.length, "match", "matches")} with a score` });
+    cards.push({ label: "Goals per match", value: (total / scored.length).toFixed(2), sub: "Your average" });
+    const hi = scored.reduce((a, m) => (m.home_score + m.away_score > a.home_score + a.away_score ? m : a));
+    const win = scored.reduce((a, m) => (Math.abs(m.home_score - m.away_score) > Math.abs(a.home_score - a.away_score) ? m : a));
+    const notable = [{ label: "Highest-scoring", value: `${hi.home_score}–${hi.away_score}`, sub: vs(hi) }];
+    if (win.home_score !== win.away_score) notable.push({ label: "Biggest win", value: `${win.home_score}–${win.away_score}`, sub: vs(win) });
+    addList("Notable matches", notable);
+  }
+
+  /* ---- crowds & stadiums ---- */
+  const withCrowd = matches.filter(m => m.attendance != null);
+  if (withCrowd.length) {
+    const big = withCrowd.reduce((a, m) => (m.attendance > a.attendance ? m : a));
+    cards.push({ label: "Biggest crowd", value: fmtInt(big.attendance), sub: vs(big) });
+    cards.push({ label: "Average crowd", value: fmtInt(Math.round(withCrowd.reduce((n, m) => n + m.attendance, 0) / withCrowd.length)), sub: `over ${plural(withCrowd.length, "match", "matches")}` });
+    addList("Biggest crowds", withCrowd.map(m => ({ label: vs(m), sub: (stadiumById(m.stadium_id) || {}).name || "", n: m.attendance, value: fmtInt(m.attendance) })).sort((a, b) => b.n - a.n).slice(0, 5));
+    addList("Fullest stadiums", withCrowd.flatMap(m => {
+      const s = stadiumById(m.stadium_id);
+      return s && s.capacity ? [{ label: vs(m), sub: s.name, n: m.attendance / s.capacity, value: Math.round(100 * m.attendance / s.capacity) + "%" }] : [];
+    }).sort((a, b) => b.n - a.n).slice(0, 5));
+  }
+
+  const visitedIds = new Set(matches.map(m => m.stadium_id));
+  const visited = state.stadiums.filter(s => visitedIds.has(s.id));
+  addList("Biggest stadiums visited", visited.filter(s => s.capacity).map(s => ({ label: s.name, sub: placeText(s), n: s.capacity, value: fmtInt(s.capacity) })).sort((a, b) => b.n - a.n).slice(0, 5));
+  const perGround = new Map();
+  matches.forEach(m => perGround.set(m.stadium_id, (perGround.get(m.stadium_id) || 0) + 1));
+  addList("Most visited grounds", topN([...perGround].flatMap(([id, n]) => { const s = stadiumById(id); return s ? [{ label: s.name, sub: placeText(s), n, value: plural(n, "visit", "visits") }] : []; }), 5).filter(r => r.n > 1));
+
+  /* ---- goals & players ---- */
+  const real = goals.filter(g => g.kind !== "own_goal");
+  const scorers = new Map();
+  real.forEach(g => scorers.set(g.player_id, (scorers.get(g.player_id) || 0) + 1));
+  addList("Top scorers you’ve seen", topN([...scorers].map(([id, n]) => ({ label: playerName.get(id) || "?", n, value: plural(n, "goal", "goals") })), 10));
+  if (goals.length) {
+    const pens = goals.filter(g => g.kind === "penalty").length, ogs = goals.filter(g => g.kind === "own_goal").length;
+    if (pens) cards.push({ label: "Penalties scored", value: fmtInt(pens), sub: "Spot-kicks you watched go in" });
+    if (ogs) cards.push({ label: "Own goals", value: fmtInt(ogs), sub: "Oops" });
+  }
+  const seenCount = new Map();
+  appearances.forEach(a => seenCount.set(a.player_id, (seenCount.get(a.player_id) || 0) + 1));
+  addList("Players you’ve seen most", topN([...seenCount].map(([id, n]) => ({ label: playerName.get(id) || "?", n, value: plural(n, "match", "matches") })), 10).filter(r => r.n > 1 || seenCount.size <= 10));
+  if (seenCount.size) cards.push({ label: "Different players seen", value: fmtInt(seenCount.size), sub: "Across your line-ups" });
+
+  /* ---- teams & ties ---- */
+  const teams = new Map();
+  const bump = name => { const k = name.trim().toLowerCase(); const t = teams.get(k) || { label: name, n: 0 }; t.n++; teams.set(k, t); };
+  matches.forEach(m => { bump(m.home_team); bump(m.away_team); });
+  addList("Teams you’ve seen most", topN([...teams.values()].map(t => ({ label: t.label, n: t.n, value: plural(t.n, "match", "matches") })), 10).filter(r => r.n > 1));
+  const legs = matches.filter(m => m.leg).length;
+  if (legs) cards.push({ label: "Two-legged ties", value: fmtInt(legs), sub: `${matches.filter(m => m.leg === 1).length} first legs · ${matches.filter(m => m.leg === 2).length} second legs` });
+
+  return { cards, lists };
+}
+
+function renderFacts() {
+  const { cards, lists } = computeFacts();
+  const root = $("#facts-body");
+  if (!cards.length && !lists.length) {
+    root.innerHTML = '<div class="match-list empty-state">Log matches with a score, crowd, goals and players, and your fun facts will appear here.</div>';
+    return;
+  }
+  const card = c => `<article class="stat-card"><span>${escapeHtml(c.label)}</span><strong>${escapeHtml(c.value)}</strong><small>${escapeHtml(c.sub || "")}</small></article>`;
+  const list = l => `<section class="rank-card"><h3>${escapeHtml(l.title)}</h3><ol>${l.rows.map((r, i) =>
+    `<li><span class="rank-n">${i + 1}</span><span class="rank-label">${escapeHtml(r.label)}${r.sub ? `<small>${escapeHtml(r.sub)}</small>` : ""}</span><b>${escapeHtml(r.value)}</b></li>`).join("")}</ol></section>`;
+  root.innerHTML = (cards.length ? `<div class="stats-grid">${cards.map(card).join("")}</div>` : "") + (lists.length ? `<div class="facts-lists">${lists.map(list).join("")}</div>` : "");
+}
