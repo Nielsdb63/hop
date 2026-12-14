@@ -1,9 +1,9 @@
 # Hop — football ground tracker
 
-This is the first visual prototype for Hop.
+Hop keeps a private log of the football matches you have been to, with a map of the stadiums.
 
 ## Run it
-Open `index.html` in a modern browser. No build tools are required.
+Open `index.html` in a modern browser, or visit the GitHub Pages site. No build tools are required. Setup of the database: see `SUPABASE_SETUP.md`.
 
 ## Included
 - Responsive dashboard
@@ -11,13 +11,16 @@ Open `index.html` in a modern browser. No build tools are required.
 - Basic match/stadium/country counters
 - Interactive stadium map (Leaflet + OpenStreetMap). Stadiums are located automatically via Nominatim when you log a match; pins can be dragged or placed by hand if the lookup is wrong
 - Stadium wishlist
-- Browser-local saving using `localStorage`
+- Private login (Supabase) and online storage, so your data is the same on every device
 
-## Important prototype limitation
-This version does **not** have user accounts, cloud sync, or private online storage. Data is saved only in the current browser on the current device. Do not use it for sensitive information. Stadium coordinates are cached in the same browser storage.
+## How it works
+- Matches, stadiums, wishlist and map coordinates are stored in Supabase (Postgres). The tables and the Row Level Security rules are in `supabase/schema.sql`: every row can only be read or changed by the logged-in owner.
+- `config.js` holds the Supabase URL and the *publishable* key. That key is meant to be public; the security comes from the login and the RLS rules.
+- Sign-ups are switched off in Supabase, so only your own account exists.
+- Free Supabase projects pause after 7 days without activity; opening the site counts as activity.
 
 ## Next development steps
-1. Connect Supabase authentication and database with row-level security so each user can access only their own records.
-2. Deploy the site and connect `hop.nielsdenbesten.nl`.
+1. Fun facts and lists (most visited ground, countries, goals seen, ...).
+2. Connect `hop.nielsdenbesten.nl`.
 
 Never commit passwords, API secret keys, or service-role keys to this public repository.

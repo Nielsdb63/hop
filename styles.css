@@ -45,3 +45,26 @@
 .dot.visited{background:var(--green);border:3px solid var(--navy)}
 .dot.wish{background:white;border:2px dashed #d99a1f}
 @media(max-width:520px){.map-toolbar{flex-direction:column;align-items:flex-start}.ground-row{flex-wrap:wrap}}
+
+/* ---- Login, auth states, toast ---- */
+body[data-auth="loading"] .app-shell,body[data-auth="loading"] .login{display:none}
+body[data-auth="out"] .app-shell{display:none}
+body[data-auth="in"] .login{display:none}
+.login{min-height:100vh;display:grid;place-items:center;background:var(--navy);padding:24px}
+.login-wrap{width:min(380px,100%)}
+.login .brand{margin:0 0 24px}
+.login-card{background:white;border-radius:16px;padding:28px;display:grid;gap:16px;box-shadow:0 20px 70px #00000055}
+.login-card h2{font:800 22px Manrope;margin:0}
+.login-sub{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.login-card label{display:grid;gap:6px;font-size:12px;font-weight:700;color:#344256}
+.login-card .primary-btn:disabled{opacity:.6;cursor:default}
+.form-error{color:#b3261e;font-size:12px;margin:0;min-height:0}
+.form-error:empty{display:none}
+.score-inputs{display:flex;align-items:center;gap:8px}
+.score-inputs input{flex:1;min-width:0}
+.side-signout{display:block;margin:0 0 10px;padding:4px 7px;color:#94a1b0;font-size:11px}
+.side-signout:hover,.footer-signout:hover{color:var(--green)}
+.footer-signout{padding:0 0 0 8px;font-size:inherit;font-weight:600}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2000;background:var(--navy);color:white;border-radius:10px;padding:12px 18px;font-size:13px;font-weight:600;box-shadow:0 8px 30px #10203366;max-width:calc(100% - 32px)}
+.inline-form{flex-wrap:wrap}
+.inline-form input{min-width:140px}
