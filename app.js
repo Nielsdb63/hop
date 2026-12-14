@@ -5,7 +5,7 @@
 const $ = s => document.querySelector(s);
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const emptyState = () => ({ stadiums: [], matches: [], players: [], appearances: [], goals: [] });
+const emptyState = () => ({ stadiums: [], matches: [], players: [], appearances: [], goals: [], substitutions: [] });
 let state = emptyState();
 let currentUserId;   // undefined until the first auth event, then a user id or null
 let editingId = null; // id of the match being edited, or null when logging a new one
@@ -19,7 +19,6 @@ const stadiumById = id => state.stadiums.find(s => s.id === id);
 const findStadiumByName = name => state.stadiums.find(s => keyOf(s.name) === keyOf(name));
 const placeText = s => [s && s.city, s && s.country].filter(Boolean).join(", ");
 const scoreText = m => (m.home_score == null || m.away_score == null) ? "" : `${m.home_score}–${m.away_score}`;
-const stars = n => n ? "★".repeat(n) + "☆".repeat(5 - n) : "";
 const timeText = t => t ? String(t).slice(0, 5) : "";
 const legText = leg => leg === 1 ? "1st leg" : leg === 2 ? "2nd leg" : "";
 const opposite = side => side === "home" ? "away" : "home";
@@ -66,8 +65,21 @@ function goalRowHtml(g = {}) {
   </div>`;
 }
 
+function subRowHtml(x = {}) {
+  const sel = (v, cur) => (v === cur ? " selected" : "");
+  return `<div class="sub-row">
+    <select name="s_side" aria-label="Team making the change"><option value="home"${sel("home", x.side)}>Home</option><option value="away"${sel("away", x.side)}>Away</option></select>
+    <input name="s_off" list="player-list" placeholder="Player off" value="${escapeHtml(x.off || "")}" aria-label="Player coming off" autocomplete="off">
+    <input name="s_on" list="player-list" placeholder="Player on" value="${escapeHtml(x.on || "")}" aria-label="Player coming on" autocomplete="off">
+    <input name="s_minute" placeholder="Min" value="${escapeHtml(x.minute || "")}" aria-label="Minute, e.g. 67 or 45+2" autocomplete="off">
+    <button type="button" class="remove-btn" data-remove-sub aria-label="Remove this substitution">×</button>
+  </div>`;
+}
+
 function fillPlayerList() {
   $("#player-list").innerHTML = state.players.map(p => `<option value="${escapeHtml(p.name)}"></option>`).join("");
+  const managers = [...new Set(state.matches.flatMap(m => [m.home_manager, m.away_manager]).filter(Boolean))].sort();
+  $("#manager-list").innerHTML = managers.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
 }
 
 function populateForm(m) {
@@ -79,10 +91,13 @@ function populateForm(m) {
   set("competition", m.competition); set("date", m.match_date);
   set("home_score", m.home_score); set("away_score", m.away_score);
   set("kickoff", timeText(m.kickoff_time)); set("leg", m.leg); set("attendance", m.attendance);
-  set("rating", m.rating); set("notes", m.notes);
+  set("notes", m.notes);
+  set("home_manager", m.home_manager); set("away_manager", m.away_manager);
   const names = side => state.appearances.filter(a => a.match_id === m.id && a.side === side).map(a => pn.get(a.player_id)).filter(Boolean).join("\n");
   set("home_players", names("home")); set("away_players", names("away"));
   const gs = state.goals.filter(g => g.match_id === m.id).sort((a, b) => (a.minute ?? 999) - (b.minute ?? 999) || (a.stoppage || 0) - (b.stoppage || 0));
+  const ss = state.substitutions.filter(x => x.match_id === m.id).sort((a, b) => (a.minute ?? 999) - (b.minute ?? 999) || (a.stoppage || 0) - (b.stoppage || 0));
+  $("#sub-rows").innerHTML = ss.map(x => subRowHtml({ side: x.side, off: pn.get(x.player_off_id) || "", on: pn.get(x.player_on_id) || "", minute: x.minute == null ? "" : x.minute + (x.stoppage ? "+" + x.stoppage : "") })).join("");
   $("#goal-rows").innerHTML = gs.map(g => goalRowHtml({ side: g.side, player: pn.get(g.player_id) || "", minute: g.minute == null ? "" : g.minute + (g.stoppage ? "+" + g.stoppage : ""), kind: g.kind })).join("");
 }
 
@@ -90,6 +105,7 @@ function openDialog(match) {
   editingId = match ? match.id : null;
   form.reset();
   $("#goal-rows").innerHTML = "";
+  $("#sub-rows").innerHTML = "";
   $("#form-error").hidden = true;
   $("#dialog-title").textContent = match ? "Edit match" : "Log a match";
   $("#save-match").textContent = match ? "Save changes" : "Save match";
@@ -97,8 +113,9 @@ function openDialog(match) {
   if (match) populateForm(match);
   // open the optional sections only when they hold something
   const filled = (...names) => names.some(n => String(form.elements[n].value).trim() !== "");
-  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity");
+  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity", "home_manager", "away_manager");
   $("#more-goals").open = !!$("#goal-rows").children.length;
+  $("#more-subs").open = !!$("#sub-rows").children.length;
   $("#more-players").open = filled("home_players", "away_players");
   dialog.showModal();
 }
@@ -111,6 +128,11 @@ $("#add-goal").addEventListener("click", () => {
   $("#goal-rows").lastElementChild.querySelector("[name=g_player]").focus();
 });
 $("#goal-rows").addEventListener("click", e => { const b = e.target.closest("[data-remove-goal]"); if (b) b.closest(".goal-row").remove(); });
+$("#add-sub").addEventListener("click", () => {
+  $("#sub-rows").insertAdjacentHTML("beforeend", subRowHtml());
+  $("#sub-rows").lastElementChild.querySelector("[name=s_off]").focus();
+});
+$("#sub-rows").addEventListener("click", e => { const b = e.target.closest("[data-remove-sub]"); if (b) b.closest(".sub-row").remove(); });
 
 // Typing a stadium we already know fills in its city, country and capacity.
 form.elements.stadium.addEventListener("change", () => {
@@ -160,11 +182,24 @@ function readForm() {
     if (h > hs || a > as) return { error: `You entered ${h}–${a} in goals, but the score is ${hs}–${as}.` };
   }
 
-  // Line-ups: the typed lists first, then any scorer who isn't listed yet.
+  const subs = [];
+  for (const row of form.querySelectorAll(".sub-row")) {
+    const off = normName(row.querySelector("[name=s_off]").value), on = normName(row.querySelector("[name=s_on]").value);
+    const minuteRaw = row.querySelector("[name=s_minute]").value.trim();
+    if (!off && !on && !minuteRaw) continue; // ignore empty rows
+    if (!off || !on) return { error: "Each substitution needs the player coming off and the player coming on." };
+    if (keyOf(off) === keyOf(on)) return { error: "The players coming off and on must be different people." };
+    const mm = parseMinute(minuteRaw);
+    if (!mm) return { error: `“${minuteRaw}” isn’t a valid minute. Use e.g. 67 or 45+2.` };
+    subs.push({ side: row.querySelector("[name=s_side]").value, off, on, ...mm });
+  }
+
+  // Line-ups: the typed lists first, then substitutes, then any scorer who isn't listed yet.
   const lines = t => String(t || "").split("\n").map(normName).filter(Boolean);
   const seen = new Map();
   lines(f.home_players).forEach(n => { if (!seen.has(keyOf(n))) seen.set(keyOf(n), { name: n, side: "home" }); });
   lines(f.away_players).forEach(n => { if (!seen.has(keyOf(n))) seen.set(keyOf(n), { name: n, side: "away" }); });
+  subs.forEach(x => [x.off, x.on].forEach(n => { if (!seen.has(keyOf(n))) seen.set(keyOf(n), { name: n, side: x.side }); }));
   goals.forEach(g => { if (!seen.has(keyOf(g.player))) seen.set(keyOf(g.player), { name: g.player, side: g.kind === "own_goal" ? opposite(g.side) : g.side }); });
 
   return {
@@ -179,10 +214,12 @@ function readForm() {
       kickoff_time: f.kickoff || null,
       attendance,
       leg: f.leg ? Number(f.leg) : null,
-      rating: f.rating ? Number(f.rating) : null,
+      home_manager: normName(f.home_manager) || null,
+      away_manager: normName(f.away_manager) || null,
       notes: f.notes.trim() || null
     },
     goals,
+    subs,
     appearances: [...seen.values()]
   };
 }
@@ -256,18 +293,19 @@ form.addEventListener("submit", async e => {
     const matchRow = { ...parsed.match, stadium_id: st.id };
     const row = editingId ? await db.updateMatch(editingId, matchRow) : await db.insertMatch(matchRow);
 
-    const names = [...parsed.appearances.map(a => a.name), ...parsed.goals.map(g => g.player)];
+    const names = [...parsed.appearances.map(a => a.name), ...parsed.goals.map(g => g.player), ...parsed.subs.flatMap(x => [x.off, x.on])];
     const players = names.length ? await ensurePlayers(names) : new Map();
-    const kids = await db.saveMatchChildren(
-      row.id,
-      parsed.appearances.map(a => ({ match_id: row.id, player_id: players.get(keyOf(a.name)).id, side: a.side })),
-      parsed.goals.map(g => ({ match_id: row.id, player_id: players.get(keyOf(g.player)).id, side: g.side, minute: g.minute, stoppage: g.stoppage, kind: g.kind })),
-      !!editingId
-    );
+    const pid = n => players.get(keyOf(n)).id;
+    const kids = await db.saveMatchChildren(row.id, {
+      appearances: parsed.appearances.map(a => ({ match_id: row.id, player_id: pid(a.name), side: a.side })),
+      goals: parsed.goals.map(g => ({ match_id: row.id, player_id: pid(g.player), side: g.side, minute: g.minute, stoppage: g.stoppage, kind: g.kind })),
+      substitutions: parsed.subs.map(x => ({ match_id: row.id, side: x.side, player_off_id: pid(x.off), player_on_id: pid(x.on), minute: x.minute, stoppage: x.stoppage }))
+    }, !!editingId);
 
     state.matches = state.matches.filter(m => m.id !== row.id).concat(row);
     state.appearances = state.appearances.filter(a => a.match_id !== row.id).concat(kids.appearances);
     state.goals = state.goals.filter(g => g.match_id !== row.id).concat(kids.goals);
+    state.substitutions = state.substitutions.filter(x => x.match_id !== row.id).concat(kids.substitutions);
     await cleanupStadiums(); // e.g. the old ground after changing a match's stadium
     sortState();
     render();
@@ -289,6 +327,7 @@ async function deleteMatch(id) {
     state.matches = state.matches.filter(x => x.id !== id);
     state.goals = state.goals.filter(g => g.match_id !== id);
     state.appearances = state.appearances.filter(a => a.match_id !== id);
+    state.substitutions = state.substitutions.filter(x => x.match_id !== id);
     await cleanupStadiums();
     render();
   } catch (err) {
@@ -354,13 +393,29 @@ function goalsHtml(m) {
   }).join("");
 }
 
+function subsHtml(m) {
+  const pn = new Map(state.players.map(p => [p.id, p.name]));
+  const ss = state.substitutions.filter(x => x.match_id === m.id).sort((a, b) => (a.minute ?? 999) - (b.minute ?? 999) || (a.stoppage || 0) - (b.stoppage || 0));
+  return ["home", "away"].map(side => {
+    const list = ss.filter(x => x.side === side);
+    if (!list.length) return "";
+    const team = side === "home" ? m.home_team : m.away_team;
+    return `<div class="goal-line">🔁 <b>${escapeHtml(team)}</b> ${list.map(x => escapeHtml(`${minuteText(x)} ${pn.get(x.player_off_id) || "?"} → ${pn.get(x.player_on_id) || "?"}`.trim())).join(", ")}</div>`;
+  }).join("");
+}
+
+function managersHtml(m) {
+  if (!m.home_manager && !m.away_manager) return "";
+  return `<div class="goal-line">🧥 Managers <b>${escapeHtml(m.home_manager || "?")}</b> v <b>${escapeHtml(m.away_manager || "?")}</b></div>`;
+}
+
 function matchCard(m) {
   const s = stadiumById(m.stadium_id);
   const where = s ? escapeHtml(s.name) + (placeText(s) ? " · " + escapeHtml(placeText(s)) : "") : "";
   const score = scoreText(m);
   const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.competition, legText(m.leg),
-    m.attendance != null && fmtInt(m.attendance) + " fans", stars(m.rating)].filter(Boolean).map(escapeHtml).join(" · ");
-  return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${goalsHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}</div>` : ""}</article>`;
+    m.attendance != null && fmtInt(m.attendance) + " fans"].filter(Boolean).map(escapeHtml).join(" · ");
+  return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${managersHtml(m)}${goalsHtml(m)}${subsHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}</div>` : ""}</article>`;
 }
 
 function render() {

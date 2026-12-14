@@ -28,9 +28,9 @@ const db = {
 
   // read everything (a personal match log is small)
   async load() {
-    const [stadiums, matches, players, appearances, goals] = await Promise.all(
-      ["stadiums", "matches", "players", "appearances", "goals"].map(fetchAll));
-    return { stadiums, matches, players, appearances, goals };
+    const [stadiums, matches, players, appearances, goals, substitutions] = await Promise.all(
+      ["stadiums", "matches", "players", "appearances", "goals", "substitutions"].map(fetchAll));
+    return { stadiums, matches, players, appearances, goals, substitutions };
   },
   loadPlayers: () => fetchAll("players"),
   loadStadiums: () => fetchAll("stadiums"),
@@ -48,14 +48,18 @@ const db = {
   // players
   insertPlayers: rows => sb.from("players").insert(rows).select().then(unwrap),
 
-  // replace a match's line-ups and goals (when editing) or add them (new match)
-  async saveMatchChildren(matchId, appearances, goals, replace) {
+  // replace a match's line-ups, goals and substitutions (when editing) or add them (new match)
+  async saveMatchChildren(matchId, { appearances, goals, substitutions }, replace) {
     if (replace) {
       unwrap(await sb.from("appearances").delete().eq("match_id", matchId));
       unwrap(await sb.from("goals").delete().eq("match_id", matchId));
+      unwrap(await sb.from("substitutions").delete().eq("match_id", matchId));
     }
-    const a = appearances.length ? unwrap(await sb.from("appearances").insert(appearances).select()) : [];
-    const g = goals.length ? unwrap(await sb.from("goals").insert(goals).select()) : [];
-    return { appearances: a, goals: g };
+    const add = async (table, rows) => rows.length ? unwrap(await sb.from(table).insert(rows).select()) : [];
+    return {
+      appearances: await add("appearances", appearances),
+      goals: await add("goals", goals),
+      substitutions: await add("substitutions", substitutions)
+    };
   }
 };

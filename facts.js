@@ -60,6 +60,25 @@ function computeFacts() {
   addList("Players you’ve seen most", topN([...seenCount].map(([id, n]) => ({ label: playerName.get(id) || "?", n, value: plural(n, "match", "matches") })), 10).filter(r => r.n > 1 || seenCount.size <= 10));
   if (seenCount.size) cards.push({ label: "Different players seen", value: fmtInt(seenCount.size), sub: "Across your line-ups" });
 
+  /* ---- substitutions ---- */
+  const subs = state.substitutions;
+  if (subs.length) {
+    const timed = subs.filter(x => x.minute != null);
+    cards.push({ label: "Substitutions seen", value: fmtInt(subs.length), sub: timed.length ? `on average in minute ${Math.round(timed.reduce((n, x) => n + x.minute, 0) / timed.length)}` : "across your matches" });
+    const cameOn = new Set(subs.map(x => x.match_id + "|" + x.player_on_id));
+    const superSubs = new Map();
+    real.forEach(g => { if (cameOn.has(g.match_id + "|" + g.player_id)) superSubs.set(g.player_id, (superSubs.get(g.player_id) || 0) + 1); });
+    addList("Super subs: goals off the bench", topN([...superSubs].map(([id, n]) => ({ label: playerName.get(id) || "?", n, value: plural(n, "goal", "goals") })), 5));
+  }
+
+  /* ---- managers ---- */
+  const managers = new Map();
+  matches.forEach(m => [m.home_manager, m.away_manager].filter(Boolean).forEach(name => {
+    const k = name.trim().toLowerCase(), t = managers.get(k) || { label: name, n: 0 };
+    t.n++; managers.set(k, t);
+  }));
+  addList("Managers you’ve seen most", topN([...managers.values()].map(t => ({ label: t.label, n: t.n, value: plural(t.n, "match", "matches") })), 10).filter(r => r.n > 1 || managers.size <= 10));
+
   /* ---- teams & ties ---- */
   const teams = new Map();
   const bump = name => { const k = name.trim().toLowerCase(); const t = teams.get(k) || { label: name, n: 0 }; t.n++; teams.set(k, t); };

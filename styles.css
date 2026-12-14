@@ -93,3 +93,8 @@ details.more>*:not(summary){margin-top:12px}
 .rank-label small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
 .rank-card li b{font:700 13px Manrope;color:#2f5a38;white-space:nowrap}
 @media(max-width:520px){.goal-row{grid-template-columns:1fr 1fr}.goal-row [name=g_player]{grid-column:1/-1;order:-1}.goal-row .remove-btn{justify-self:end}}
+
+/* ---- Substitution rows (same look as goal rows) ---- */
+.sub-row{display:grid;grid-template-columns:82px minmax(0,1fr) minmax(0,1fr) 70px auto;gap:8px;margin:0 0 8px}
+.sub-row .remove-btn{padding:8px 11px;font-size:16px;line-height:1}
+@media(max-width:520px){.sub-row{grid-template-columns:1fr 1fr}.sub-row [name=s_off],.sub-row [name=s_on]{grid-column:1/-1}.sub-row .remove-btn{justify-self:end}}
