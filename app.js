@@ -1,3 +1,4 @@
+(window.HOP_FILES = window.HOP_FILES || {})["app.js"] = "10"; // build stamp: the page warns if files are out of sync
 /* Hop — app shell, login, forms and rendering.
  * Data lives in Supabase (db.js); the map lives in map.js; fun facts in facts.js.
  * Nothing is stored in the browser except the login session. */
@@ -22,6 +23,7 @@ const stadiumById = id => state.stadiums.find(s => s.id === id);
 const findStadiumByName = name => state.stadiums.find(s => keyOf(s.name) === keyOf(name));
 const placeText = s => [s && s.city, s && s.country].filter(Boolean).join(", ");
 const scoreText = m => (m.home_score == null || m.away_score == null) ? "" : `${m.home_score}–${m.away_score}`;
+const fmtNum = n => Number(n).toLocaleString("en-GB"); // (own copy, so match cards never depend on facts.js)
 const timeText = t => t ? String(t).slice(0, 5) : "";
 const legText = leg => leg === 1 ? "1st leg" : leg === 2 ? "2nd leg" : "";
 const opposite = side => side === "home" ? "away" : "home";
@@ -478,8 +480,22 @@ function matchCard(m) {
   const where = s ? escapeHtml(s.name) + (placeText(s) ? " · " + escapeHtml(placeText(s)) : "") : "";
   const score = scoreText(m);
   const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.gender === "women" && "women’s match", m.competition, legText(m.leg), m.extra_time && "after extra time",
-    m.attendance != null && fmtInt(m.attendance) + " fans"].filter(Boolean).map(escapeHtml).join(" · ");
+    m.attendance != null && fmtNum(m.attendance) + " fans"].filter(Boolean).map(escapeHtml).join(" · ");
   return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${managersHtml(m)}${goalsHtml(m)}${subsHtml(m)}${kicksHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}${m.shootout_home != null ? `<small>${escapeHtml(m.shootout_home + "–" + m.shootout_away)} on pens</small>` : ""}</div>` : ""}</article>`;
+}
+
+// Run one part of the screen; if it fails, say so but keep the other parts working.
+function safely(label, fn) {
+  try { fn(); }
+  catch (err) { console.error("Hop: couldn't show " + label, err); showError(`Couldn’t show ${label}: ${errMsg(err)}`); }
+}
+
+function safeCard(m) {
+  try { return matchCard(m); }
+  catch (err) {
+    console.error("Hop: couldn't show a match", m, err);
+    return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} vs ${escapeHtml(m.away_team)}</strong><p>This match couldn’t be displayed: ${escapeHtml(errMsg(err))}</p></div></article>`;
+  }
 }
 
 function render() {
@@ -488,28 +504,33 @@ function render() {
   const countries = new Set(visitedStadiums.map(s => keyOf(s.country)).filter(Boolean));
   const wishes = state.stadiums.filter(s => s.wishlisted && !visitedIds.has(s.id));
 
-  $("#stat-matches").textContent = state.matches.length;
-  $("#stat-stadiums").textContent = visitedStadiums.length;
-  $("#stat-countries").textContent = countries.size;
-  $("#stat-wishlist").textContent = wishes.length;
+  safely("your numbers", () => {
+    $("#stat-matches").textContent = state.matches.length;
+    $("#stat-stadiums").textContent = visitedStadiums.length;
+    $("#stat-countries").textContent = countries.size;
+    $("#stat-wishlist").textContent = wishes.length;
+    const n = visitedStadiums.length, c = countries.size;
+    $("#stadium-summary").textContent = n ? `${n} unique stadium${n === 1 ? "" : "s"} logged · ${c} countr${c === 1 ? "y" : "ies"} represented` : "No stadiums logged yet.";
+  });
 
-  const recent = state.matches.slice(0, 4);
-  $("#recent-matches").classList.toggle("empty-state", recent.length === 0);
-  $("#recent-matches").innerHTML = recent.length ? recent.map(matchCard).join("") : "Your first match is waiting to be added.";
-  $("#all-matches").classList.toggle("empty-state", state.matches.length === 0);
-  $("#all-matches").innerHTML = state.matches.length ? state.matches.map(matchCard).join("") : "No matches yet. Add the first one!";
+  safely("your matches", () => {
+    const recent = state.matches.slice(0, 4);
+    $("#recent-matches").classList.toggle("empty-state", recent.length === 0);
+    $("#recent-matches").innerHTML = recent.length ? recent.map(safeCard).join("") : "Your first match is waiting to be added.";
+    $("#all-matches").classList.toggle("empty-state", state.matches.length === 0);
+    $("#all-matches").innerHTML = state.matches.length ? state.matches.map(safeCard).join("") : "No matches yet. Add the first one!";
+  });
 
-  const n = visitedStadiums.length, c = countries.size;
-  $("#stadium-summary").textContent = n ? `${n} unique stadium${n === 1 ? "" : "s"} logged · ${c} countr${c === 1 ? "y" : "ies"} represented` : "No stadiums logged yet.";
+  safely("your wishlist", () => {
+    $("#wishlist-items").classList.toggle("empty-state", wishes.length === 0);
+    $("#wishlist-items").innerHTML = wishes.length
+      ? wishes.map(w => `<article class="wish-card"><div><b>${escapeHtml(w.name)}</b><small>${escapeHtml(placeText(w) || "Location not added")}</small></div><button class="remove-btn" data-remove="${escapeHtml(w.id)}" aria-label="Remove ${escapeHtml(w.name)}">Remove</button></article>`).join("")
+      : "Your dream grounds will live here.";
+    document.querySelectorAll("[data-remove]").forEach(b => b.addEventListener("click", () => { b.disabled = true; removeWish(b.dataset.remove); }));
+  });
 
-  $("#wishlist-items").classList.toggle("empty-state", wishes.length === 0);
-  $("#wishlist-items").innerHTML = wishes.length
-    ? wishes.map(w => `<article class="wish-card"><div><b>${escapeHtml(w.name)}</b><small>${escapeHtml(placeText(w) || "Location not added")}</small></div><button class="remove-btn" data-remove="${escapeHtml(w.id)}" aria-label="Remove ${escapeHtml(w.name)}">Remove</button></article>`).join("")
-    : "Your dream grounds will live here.";
-  document.querySelectorAll("[data-remove]").forEach(b => b.addEventListener("click", () => { b.disabled = true; removeWish(b.dataset.remove); }));
-
-  renderFacts();
-  refreshMap();
+  safely("the fun facts", () => renderFacts());
+  safely("the map", () => refreshMap());
 }
 
 /* ---------- login ---------- */
@@ -533,7 +554,7 @@ async function enter(user) {
   document.body.dataset.auth = "in";
   $("#user-email").textContent = user.email || "";
   try {
-    state = await db.load();
+    state = { ...emptyState(), ...(await db.load()) }; // any list the loader doesn't return stays an empty list
     sortState();
   } catch (err) {
     showError("Couldn’t load your data: " + errMsg(err) + errHint(err));

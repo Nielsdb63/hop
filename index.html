@@ -6,11 +6,12 @@
   <meta name="theme-color" content="#101b2b">
   <title>Hop — Your football story</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
 </head>
 <body data-auth="loading">
+  <div id="file-warning" class="file-warning" role="alert" hidden></div>
   <section id="login" class="login">
     <div class="login-wrap">
       <div class="brand"><span class="brand-mark">H</span><span>hop<span class="brand-dot">.</span></span></div>
@@ -145,10 +146,20 @@
     <datalist id="manager-list"></datalist>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="config.js?v=10"></script>
-  <script src="db.js?v=10"></script>
-  <script src="map.js?v=10"></script>
-  <script src="facts.js?v=10"></script>
-  <script src="app.js?v=10"></script>
+  <script src="config.js?v=11"></script>
+  <script src="db.js?v=11"></script>
+  <script src="map.js?v=11"></script>
+  <script src="facts.js?v=11"></script>
+  <script src="app.js?v=11"></script>
+  <script>
+    // Warns when a site file is missing or from an older upload (e.g. after uploading only some files).
+    (function () {
+      var want = "10", files = ["config.js", "db.js", "map.js", "facts.js", "app.js"], have = window.HOP_FILES || {};
+      var bad = files.filter(function (f) { return have[f] !== want; });
+      var b = document.getElementById("file-warning");
+      b.hidden = bad.length === 0;
+      if (bad.length) b.textContent = "Some website files are missing or out of date: " + bad.join(", ") + ". Upload ALL files from the latest download to GitHub, then reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac).";
+    })();
+  </script>
 </body>
 </html>

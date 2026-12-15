@@ -1,3 +1,4 @@
+(window.HOP_FILES = window.HOP_FILES || {})["db.js"] = "10"; // build stamp: the page warns if files are out of sync
 /* Hop — Supabase client and data access.
  * Every row is owned by the logged-in user and protected by Row Level Security (supabase/*.sql).
  * Loaded after config.js and before map.js / facts.js / app.js. */
@@ -28,9 +29,9 @@ const db = {
 
   // read everything (a personal match log is small)
   async load() {
-    const [stadiums, matches, players, appearances, goals, substitutions] = await Promise.all(
-      ["stadiums", "matches", "players", "appearances", "goals", "substitutions"].map(fetchAll));
-    return { stadiums, matches, players, appearances, goals, substitutions };
+    const [stadiums, matches, players, appearances, goals, substitutions, shootoutKicks] = await Promise.all(
+      ["stadiums", "matches", "players", "appearances", "goals", "substitutions", "shootout_kicks"].map(fetchAll));
+    return { stadiums, matches, players, appearances, goals, substitutions, shootoutKicks };
   },
   loadPlayers: () => fetchAll("players"),
   loadStadiums: () => fetchAll("stadiums"),
@@ -49,17 +50,19 @@ const db = {
   insertPlayers: rows => sb.from("players").insert(rows).select().then(unwrap),
 
   // replace a match's line-ups, goals and substitutions (when editing) or add them (new match)
-  async saveMatchChildren(matchId, { appearances, goals, substitutions }, replace) {
+  async saveMatchChildren(matchId, { appearances, goals, substitutions, shootoutKicks }, replace) {
     if (replace) {
       unwrap(await sb.from("appearances").delete().eq("match_id", matchId));
       unwrap(await sb.from("goals").delete().eq("match_id", matchId));
       unwrap(await sb.from("substitutions").delete().eq("match_id", matchId));
+      unwrap(await sb.from("shootout_kicks").delete().eq("match_id", matchId));
     }
     const add = async (table, rows) => rows.length ? unwrap(await sb.from(table).insert(rows).select()) : [];
     return {
       appearances: await add("appearances", appearances),
       goals: await add("goals", goals),
-      substitutions: await add("substitutions", substitutions)
+      substitutions: await add("substitutions", substitutions),
+      shootoutKicks: await add("shootout_kicks", shootoutKicks)
     };
   }
 };

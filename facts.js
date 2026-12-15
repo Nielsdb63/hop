@@ -1,3 +1,4 @@
+(window.HOP_FILES = window.HOP_FILES || {})["facts.js"] = "10"; // build stamp: the page warns if files are out of sync
 /* Hop — fun facts. Pure calculations over `state` (see app.js); only shows what the data supports.
  * Loaded before app.js; everything here runs at call time. */
 

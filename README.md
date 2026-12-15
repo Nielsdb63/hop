@@ -27,3 +27,8 @@ Open `index.html` in a modern browser, or visit the GitHub Pages site. No build 
 2. Connect `hop.nielsdenbesten.nl`.
 
 Never commit passwords, API secret keys, or service-role keys to this public repository.
+
+## Updating the site
+Upload **all** site files together: `index.html`, `styles.css`, `config.js`, `db.js`, `map.js`, `facts.js` and `app.js`
+(plus the `supabase/` folder when it changed). Each file carries a build stamp; if one is missing or older than the rest,
+the page shows a red banner naming it. After uploading, reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac).
