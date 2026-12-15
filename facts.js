@@ -1,4 +1,4 @@
-(window.HOP_FILES = window.HOP_FILES || {})["facts.js"] = "10"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["facts.js"] = "11"; // build stamp: the page warns if files are out of sync
 /* Hop — fun facts. Pure calculations over `state` (see app.js); only shows what the data supports.
  * Loaded before app.js; everything here runs at call time. */
 
@@ -60,6 +60,31 @@ function computeFacts() {
   appearances.forEach(a => seenCount.set(a.player_id, (seenCount.get(a.player_id) || 0) + 1));
   addList("Players you’ve seen most", topN([...seenCount].map(([id, n]) => ({ label: playerName.get(id) || "?", n, value: plural(n, "match", "matches") })), 10).filter(r => r.n > 1 || seenCount.size <= 10));
   if (seenCount.size) cards.push({ label: "Different players seen", value: fmtInt(seenCount.size), sub: "Across your line-ups" });
+
+  /* ---- cards ---- */
+  const shown = state.cards;
+  if (shown.length) {
+    const yellows = shown.filter(c => c.kind !== "red").length;        // a second yellow is also a yellow shown
+    const straight = shown.filter(c => c.kind === "red").length, second = shown.filter(c => c.kind === "yellow_red").length;
+    if (yellows) cards.push({ label: "Yellow cards", value: fmtInt(yellows), sub: `${(yellows / matches.length).toFixed(1)} per match you attended` });
+    if (straight + second) cards.push({ label: "Red cards", value: fmtInt(straight + second), sub: [straight && `${straight} straight red`, second && `${second} second yellow`].filter(Boolean).join(" · ") });
+    const perPlayer = kinds => {
+      const t = new Map();
+      shown.filter(c => kinds.includes(c.kind)).forEach(c => t.set(c.player_id, (t.get(c.player_id) || 0) + 1));
+      return [...t].map(([id, n]) => ({ label: playerName.get(id) || "?", n }));
+    };
+    addList("Most booked players", topN(perPlayer(["yellow", "yellow_red"]).map(r => ({ ...r, value: plural(r.n, "yellow", "yellows") })), 5));
+    addList("Players you saw sent off", topN(perPlayer(["yellow_red", "red"]).map(r => ({ ...r, value: plural(r.n, "red card", "red cards") })), 5));
+    const perMatch = new Map();
+    shown.forEach(c => perMatch.set(c.match_id, (perMatch.get(c.match_id) || 0) + 1));
+    const [mostId, mostN] = [...perMatch].reduce((a, b) => (b[1] > a[1] ? b : a));
+    const mostMatch = matches.find(m => m.id === mostId);
+    if (mostMatch) {
+      const row = { label: "Most cards", value: plural(mostN, "card", "cards"), sub: vs(mostMatch) };
+      const nb = lists.find(l => l.title === "Notable matches");
+      if (nb) nb.rows.push(row); else addList("Notable matches", [row]);
+    }
+  }
 
   /* ---- penalty shoot-outs ---- */
   const shootouts = matches.filter(m => m.shootout_home != null);

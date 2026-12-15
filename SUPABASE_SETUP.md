@@ -5,8 +5,8 @@
    store it in a password manager. The website never needs that password.
 2. **Create the tables.** In the dashboard open *SQL Editor* → *New query*, paste the whole of
    `supabase/schema.sql`, press *Run*. Then do the same with `supabase/002_match_details.sql`
-   (match details, players, goals) `supabase/003_managers_substitutions.sql` (managers, substitutions) `supabase/004_shootouts.sql` (penalty shoot-outs) `supabase/005_extra_time.sql` (extra time) and `supabase/006_gender.sql` (men's / women's matches). Each should say "Success". Run them in this order. If you already
-   ran `schema.sql` earlier, do **not** run it again (it will say "relation already exists"); only run 002, 003, 004, 005 and 006.
+   (match details, players, goals) `supabase/003_managers_substitutions.sql` (managers, substitutions) `supabase/004_shootouts.sql` (penalty shoot-outs) `supabase/005_extra_time.sql` (extra time) `supabase/006_gender.sql` (men's / women's matches) and `supabase/007_cards.sql` (yellow and red cards). Each should say "Success". Run them in this order. If you already
+   ran `schema.sql` earlier, do **not** run it again (it will say "relation already exists"); only run 002 to 007.
 3. **Create your account.** *Authentication* → *Users* → *Add user* → *Create new user*.
    Enter your email and a strong password, and tick *Auto Confirm User* if offered.
 4. **Close registration.** *Authentication* → *Sign In / Providers* (called *Settings* in some
@@ -21,3 +21,11 @@
 
 Free projects pause after 7 days without activity. Opening the site counts as activity, and a
 paused project can be resumed from the dashboard with its data intact.
+
+## Updating an existing database (or fixing "Could not find the '…' column")
+
+If the site says a column or table can't be found, your database is missing one of the updates.
+Open the Supabase *SQL Editor*, paste **all** of `supabase/catch_up_all.sql`, and run it. It applies
+every update that is missing (002–007), skips what already exists, and is safe to run twice.
+The result table at the end lists every required column/table: all rows should say `present = true`.
+Never run `schema.sql` again on a database that already has data.
