@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101b2b">
   <title>Hop — Your football story</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
 </head>
@@ -103,7 +103,8 @@
       <label>Away team<input name="away" required placeholder="e.g. Arsenal"></label>
       <div class="form-row"><label>Stadium<input name="stadium" required placeholder="e.g. Anfield"></label><label>City<input name="city" placeholder="e.g. Liverpool"></label></div>
       <div class="form-row"><label>Country<input name="country" placeholder="e.g. England"></label><label>Competition<input name="competition" placeholder="e.g. Premier League"></label></div>
-      <div class="form-row"><label>Date<input name="date" type="date" required></label><label>Score (optional)<span class="score-inputs"><input name="home_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Home" aria-label="Home score"><b>–</b><input name="away_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Away" aria-label="Away score"></span></label></div>
+      <div class="form-row"><label>Date<input name="date" type="date" required></label><label>Gender<select name="gender"><option value="men" selected>Men</option><option value="women">Women</option></select></label></div>
+      <label>Score (optional)<span class="score-inputs"><input name="home_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Home" aria-label="Home score"><b>–</b><input name="away_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Away" aria-label="Away score"></span></label>
 
       <details class="more" id="more-details"><summary>More match details (kick-off, crowd, leg, extra time, capacity, managers)</summary>
         <div class="form-row"><label>Kick-off time<input name="kickoff" type="time"></label><label>Two-legged tie?<select name="leg"><option value="">No, a single match</option><option value="1">1st leg</option><option value="2">2nd leg</option></select></label></div>
@@ -144,10 +145,10 @@
     <datalist id="manager-list"></datalist>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="config.js?v=8"></script>
-  <script src="db.js?v=8"></script>
-  <script src="map.js?v=8"></script>
-  <script src="facts.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="config.js?v=9"></script>
+  <script src="db.js?v=9"></script>
+  <script src="map.js?v=9"></script>
+  <script src="facts.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

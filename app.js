@@ -99,7 +99,7 @@ function populateForm(m) {
   const set = (name, v) => { form.elements[name].value = v ?? ""; };
   set("home", m.home_team); set("away", m.away_team);
   set("stadium", s.name); set("city", s.city); set("country", s.country); set("capacity", s.capacity);
-  set("competition", m.competition); set("date", m.match_date);
+  set("competition", m.competition); set("date", m.match_date); set("gender", m.gender === "women" ? "women" : "men");
   set("home_score", m.home_score); set("away_score", m.away_score);
   set("kickoff", timeText(m.kickoff_time)); set("leg", m.leg); set("attendance", m.attendance);
   set("notes", m.notes);
@@ -258,6 +258,7 @@ function readForm() {
       leg: f.leg ? Number(f.leg) : null,
       home_manager: normName(f.home_manager) || null,
       away_manager: normName(f.away_manager) || null,
+      gender: f.gender === "women" ? "women" : "men",
       extra_time: form.elements.extra_time.checked,
       shootout_home: soHome,
       shootout_away: soAway,
@@ -473,7 +474,7 @@ function matchCard(m) {
   const s = stadiumById(m.stadium_id);
   const where = s ? escapeHtml(s.name) + (placeText(s) ? " · " + escapeHtml(placeText(s)) : "") : "";
   const score = scoreText(m);
-  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.competition, legText(m.leg), m.extra_time && "after extra time",
+  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.gender === "women" && "women’s match", m.competition, legText(m.leg), m.extra_time && "after extra time",
     m.attendance != null && fmtInt(m.attendance) + " fans"].filter(Boolean).map(escapeHtml).join(" · ");
   return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${managersHtml(m)}${goalsHtml(m)}${subsHtml(m)}${kicksHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}${m.shootout_home != null ? `<small>${escapeHtml(m.shootout_home + "–" + m.shootout_away)} on pens</small>` : ""}</div>` : ""}</article>`;
 }

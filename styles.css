@@ -108,3 +108,6 @@ details.more>*:not(summary){margin-top:12px}
 /* ---- Checkbox rows ---- */
 details.more label.check{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;color:#344256;cursor:pointer}
 label.check input{width:auto;padding:0;margin:0;accent-color:#527a56}
+
+/* ---- Gender / score row ---- */
+.score-inputs{max-width:280px}

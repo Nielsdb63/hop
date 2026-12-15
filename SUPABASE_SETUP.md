@@ -5,8 +5,8 @@
    store it in a password manager. The website never needs that password.
 2. **Create the tables.** In the dashboard open *SQL Editor* → *New query*, paste the whole of
    `supabase/schema.sql`, press *Run*. Then do the same with `supabase/002_match_details.sql`
-   (match details, players, goals) `supabase/003_managers_substitutions.sql` (managers, substitutions) `supabase/004_shootouts.sql` (penalty shoot-outs) and `supabase/005_extra_time.sql` (extra time). Each should say "Success". Run them in this order. If you already
-   ran `schema.sql` earlier, do **not** run it again (it will say "relation already exists"); only run 002, 003, 004 and 005.
+   (match details, players, goals) `supabase/003_managers_substitutions.sql` (managers, substitutions) `supabase/004_shootouts.sql` (penalty shoot-outs) `supabase/005_extra_time.sql` (extra time) and `supabase/006_gender.sql` (men's / women's matches). Each should say "Success". Run them in this order. If you already
+   ran `schema.sql` earlier, do **not** run it again (it will say "relation already exists"); only run 002, 003, 004, 005 and 006.
 3. **Create your account.** *Authentication* → *Users* → *Add user* → *Create new user*.
    Enter your email and a strong password, and tick *Auto Confirm User* if offered.
 4. **Close registration.** *Authentication* → *Sign In / Providers* (called *Settings* in some

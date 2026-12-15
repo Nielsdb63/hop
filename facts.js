@@ -78,6 +78,10 @@ function computeFacts() {
     addList("Shoot-out misses (saved or missed)", tally("missed"));
   }
 
+  /* ---- men's and women's matches ---- */
+  const womens = matches.filter(m => m.gender === "women").length;
+  if (womens) cards.push({ label: "Women’s matches", value: fmtInt(womens), sub: `${Math.round(100 * womens / matches.length)}% of your ${plural(matches.length, "match", "matches")}` });
+
   /* ---- extra time ---- */
   const et = matches.filter(m => m.extra_time);
   if (et.length) {
@@ -111,8 +115,9 @@ function computeFacts() {
 
   /* ---- teams & ties ---- */
   const teams = new Map();
-  const bump = name => { const k = name.trim().toLowerCase(); const t = teams.get(k) || { label: name, n: 0 }; t.n++; teams.set(k, t); };
-  matches.forEach(m => { bump(m.home_team); bump(m.away_team); });
+  // A club's women's team is a different team: "Barcelona" and "Barcelona (women)" are counted apart.
+  const bump = (name, women) => { const k = name.trim().toLowerCase() + (women ? "|w" : ""); const t = teams.get(k) || { label: women ? `${name} (women)` : name, n: 0 }; t.n++; teams.set(k, t); };
+  matches.forEach(m => { const w = m.gender === "women"; bump(m.home_team, w); bump(m.away_team, w); });
   addList("Teams you’ve seen most", topN([...teams.values()].map(t => ({ label: t.label, n: t.n, value: plural(t.n, "match", "matches") })), 10).filter(r => r.n > 1));
   const legs = matches.filter(m => m.leg).length;
   if (legs) cards.push({ label: "Two-legged ties", value: fmtInt(legs), sub: `${matches.filter(m => m.leg === 1).length} first legs · ${matches.filter(m => m.leg === 2).length} second legs` });
