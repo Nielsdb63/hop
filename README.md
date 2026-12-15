@@ -17,7 +17,7 @@ Open `index.html` in a modern browser, or visit the GitHub Pages site. No build 
 
 ## How it works
 - Matches, stadiums, wishlist and map coordinates are stored in Supabase (Postgres). The tables and the Row Level Security rules are in `supabase/schema.sql`: every row can only be read or changed by the logged-in owner.
-- Run the SQL files in `supabase/` in order (`schema.sql`, `002_match_details.sql`, then `003_managers_substitutions.sql`, `004_shootouts.sql`, `005_extra_time.sql`, then `006_gender.sql`).
+- New project: run the SQL files in `supabase/` in order. Existing project that misses an update: run `supabase/catch_up_all.sql` (safe to repeat). Files in order (`schema.sql`, `002_match_details.sql`, then `003_managers_substitutions.sql`, `004_shootouts.sql`, `005_extra_time.sql`, then `006_gender.sql`).
 - `config.js` holds the Supabase URL and the *publishable* key. That key is meant to be public; the security comes from the login and the RLS rules.
 - Sign-ups are switched off in Supabase, so only your own account exists.
 - Free Supabase projects pause after 7 days without activity; opening the site counts as activity.

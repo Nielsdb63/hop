@@ -15,6 +15,9 @@ let editingId = null; // id of the match being edited, or null when logging a ne
 const normName = s => String(s ?? "").trim().replace(/\s+/g, " ");
 const keyOf = s => normName(s).toLowerCase();
 const errMsg = err => (err && err.message) || String(err);
+// A "missing column/table" error means the database hasn't had all the SQL updates yet.
+const errHint = err => /schema cache|could not find the|does not exist/i.test(errMsg(err))
+  ? " — your database is missing an update. Run supabase/catch_up_all.sql in the Supabase SQL Editor, then reload." : "";
 const stadiumById = id => state.stadiums.find(s => s.id === id);
 const findStadiumByName = name => state.stadiums.find(s => keyOf(s.name) === keyOf(name));
 const placeText = s => [s && s.city, s && s.country].filter(Boolean).join(", ");
@@ -361,7 +364,7 @@ form.addEventListener("submit", async e => {
     dialog.close();
     showView("matches");
   } catch (err) {
-    errBox.textContent = "Couldn’t save: " + errMsg(err);
+    errBox.textContent = "Couldn’t save: " + errMsg(err) + errHint(err);
     errBox.hidden = false;
   } finally {
     btn.disabled = false; btn.textContent = editingId ? "Save changes" : "Save match";
@@ -533,7 +536,7 @@ async function enter(user) {
     state = await db.load();
     sortState();
   } catch (err) {
-    showError("Couldn’t load your data: " + errMsg(err));
+    showError("Couldn’t load your data: " + errMsg(err) + errHint(err));
   }
   render();
 }
