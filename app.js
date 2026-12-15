@@ -5,7 +5,7 @@
 const $ = s => document.querySelector(s);
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const emptyState = () => ({ stadiums: [], matches: [], players: [], appearances: [], goals: [], substitutions: [] });
+const emptyState = () => ({ stadiums: [], matches: [], players: [], appearances: [], goals: [], substitutions: [], shootoutKicks: [] });
 let state = emptyState();
 let currentUserId;   // undefined until the first auth event, then a user id or null
 let editingId = null; // id of the match being edited, or null when logging a new one
@@ -76,6 +76,17 @@ function subRowHtml(x = {}) {
   </div>`;
 }
 
+const KICK_ICON = { scored: "✓", saved: "🧤", missed: "✗" };
+function kickRowHtml(k = {}) {
+  const sel = (v, cur) => (v === cur ? " selected" : "");
+  return `<div class="kick-row">
+    <select name="k_side" aria-label="Taker's team"><option value="home"${sel("home", k.side)}>Home</option><option value="away"${sel("away", k.side)}>Away</option></select>
+    <input name="k_player" list="player-list" placeholder="Taker" value="${escapeHtml(k.player || "")}" aria-label="Penalty taker" autocomplete="off">
+    <select name="k_result" aria-label="Result"><option value="scored"${sel("scored", k.result)}>Scored</option><option value="saved"${sel("saved", k.result)}>Saved</option><option value="missed"${sel("missed", k.result)}>Missed</option></select>
+    <button type="button" class="remove-btn" data-remove-kick aria-label="Remove this kick">×</button>
+  </div>`;
+}
+
 function fillPlayerList() {
   $("#player-list").innerHTML = state.players.map(p => `<option value="${escapeHtml(p.name)}"></option>`).join("");
   const managers = [...new Set(state.matches.flatMap(m => [m.home_manager, m.away_manager]).filter(Boolean))].sort();
@@ -93,11 +104,15 @@ function populateForm(m) {
   set("kickoff", timeText(m.kickoff_time)); set("leg", m.leg); set("attendance", m.attendance);
   set("notes", m.notes);
   set("home_manager", m.home_manager); set("away_manager", m.away_manager);
+  set("so_home", m.shootout_home); set("so_away", m.shootout_away);
+  form.elements.extra_time.checked = !!m.extra_time;
   const names = side => state.appearances.filter(a => a.match_id === m.id && a.side === side).map(a => pn.get(a.player_id)).filter(Boolean).join("\n");
   set("home_players", names("home")); set("away_players", names("away"));
   const gs = state.goals.filter(g => g.match_id === m.id).sort((a, b) => (a.minute ?? 999) - (b.minute ?? 999) || (a.stoppage || 0) - (b.stoppage || 0));
   const ss = state.substitutions.filter(x => x.match_id === m.id).sort((a, b) => (a.minute ?? 999) - (b.minute ?? 999) || (a.stoppage || 0) - (b.stoppage || 0));
   $("#sub-rows").innerHTML = ss.map(x => subRowHtml({ side: x.side, off: pn.get(x.player_off_id) || "", on: pn.get(x.player_on_id) || "", minute: x.minute == null ? "" : x.minute + (x.stoppage ? "+" + x.stoppage : "") })).join("");
+  const ks = state.shootoutKicks.filter(k => k.match_id === m.id).sort((a, b) => a.kick_no - b.kick_no);
+  $("#kick-rows").innerHTML = ks.map(k => kickRowHtml({ side: k.side, player: pn.get(k.player_id) || "", result: k.result })).join("");
   $("#goal-rows").innerHTML = gs.map(g => goalRowHtml({ side: g.side, player: pn.get(g.player_id) || "", minute: g.minute == null ? "" : g.minute + (g.stoppage ? "+" + g.stoppage : ""), kind: g.kind })).join("");
 }
 
@@ -106,6 +121,7 @@ function openDialog(match) {
   form.reset();
   $("#goal-rows").innerHTML = "";
   $("#sub-rows").innerHTML = "";
+  $("#kick-rows").innerHTML = "";
   $("#form-error").hidden = true;
   $("#dialog-title").textContent = match ? "Edit match" : "Log a match";
   $("#save-match").textContent = match ? "Save changes" : "Save match";
@@ -113,9 +129,10 @@ function openDialog(match) {
   if (match) populateForm(match);
   // open the optional sections only when they hold something
   const filled = (...names) => names.some(n => String(form.elements[n].value).trim() !== "");
-  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity", "home_manager", "away_manager");
+  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity", "home_manager", "away_manager") || form.elements.extra_time.checked;
   $("#more-goals").open = !!$("#goal-rows").children.length;
   $("#more-subs").open = !!$("#sub-rows").children.length;
+  $("#more-shootout").open = filled("so_home", "so_away") || !!$("#kick-rows").children.length;
   $("#more-players").open = filled("home_players", "away_players");
   dialog.showModal();
 }
@@ -132,6 +149,11 @@ $("#add-sub").addEventListener("click", () => {
   $("#sub-rows").insertAdjacentHTML("beforeend", subRowHtml());
   $("#sub-rows").lastElementChild.querySelector("[name=s_off]").focus();
 });
+$("#add-kick").addEventListener("click", () => {
+  $("#kick-rows").insertAdjacentHTML("beforeend", kickRowHtml());
+  $("#kick-rows").lastElementChild.querySelector("[name=k_player]").focus();
+});
+$("#kick-rows").addEventListener("click", e => { const b = e.target.closest("[data-remove-kick]"); if (b) b.closest(".kick-row").remove(); });
 $("#sub-rows").addEventListener("click", e => { const b = e.target.closest("[data-remove-sub]"); if (b) b.closest(".sub-row").remove(); });
 
 // Typing a stadium we already know fills in its city, country and capacity.
@@ -194,12 +216,32 @@ function readForm() {
     subs.push({ side: row.querySelector("[name=s_side]").value, off, on, ...mm });
   }
 
+  const soHome = int(f.so_home, 0, 30), soAway = int(f.so_away, 0, 30);
+  if (Number.isNaN(soHome) || Number.isNaN(soAway)) return { error: "Shoot-out scores must be whole numbers." };
+  if ((soHome === null) !== (soAway === null)) return { error: "Enter both shoot-out scores, or leave both empty." };
+  if (soHome !== null) {
+    if (hs === null || hs !== as) return { error: "A shoot-out follows a level match score. Check the score above (after extra time, without the shoot-out)." };
+    if (soHome === soAway) return { error: "A shoot-out can’t end level." };
+  }
+  const kicks = [];
+  for (const row of form.querySelectorAll(".kick-row")) {
+    const player = normName(row.querySelector("[name=k_player]").value);
+    if (!player) continue; // ignore empty rows
+    kicks.push({ side: row.querySelector("[name=k_side]").value, player, result: row.querySelector("[name=k_result]").value, kick_no: kicks.length + 1 });
+  }
+  if (kicks.length && soHome === null) return { error: "You entered kicks but no shoot-out score. Add the shoot-out score too." };
+  if (soHome !== null) {
+    const h = kicks.filter(k => k.side === "home" && k.result === "scored").length, a = kicks.filter(k => k.side === "away" && k.result === "scored").length;
+    if (h > soHome || a > soAway) return { error: `You entered ${h}–${a} scored kicks, but the shoot-out score is ${soHome}–${soAway}.` };
+  }
+
   // Line-ups: the typed lists first, then substitutes, then any scorer who isn't listed yet.
   const lines = t => String(t || "").split("\n").map(normName).filter(Boolean);
   const seen = new Map();
   lines(f.home_players).forEach(n => { if (!seen.has(keyOf(n))) seen.set(keyOf(n), { name: n, side: "home" }); });
   lines(f.away_players).forEach(n => { if (!seen.has(keyOf(n))) seen.set(keyOf(n), { name: n, side: "away" }); });
   subs.forEach(x => [x.off, x.on].forEach(n => { if (!seen.has(keyOf(n))) seen.set(keyOf(n), { name: n, side: x.side }); }));
+  kicks.forEach(k => { if (!seen.has(keyOf(k.player))) seen.set(keyOf(k.player), { name: k.player, side: k.side }); });
   goals.forEach(g => { if (!seen.has(keyOf(g.player))) seen.set(keyOf(g.player), { name: g.player, side: g.kind === "own_goal" ? opposite(g.side) : g.side }); });
 
   return {
@@ -216,10 +258,14 @@ function readForm() {
       leg: f.leg ? Number(f.leg) : null,
       home_manager: normName(f.home_manager) || null,
       away_manager: normName(f.away_manager) || null,
+      extra_time: form.elements.extra_time.checked,
+      shootout_home: soHome,
+      shootout_away: soAway,
       notes: f.notes.trim() || null
     },
     goals,
     subs,
+    kicks,
     appearances: [...seen.values()]
   };
 }
@@ -293,19 +339,21 @@ form.addEventListener("submit", async e => {
     const matchRow = { ...parsed.match, stadium_id: st.id };
     const row = editingId ? await db.updateMatch(editingId, matchRow) : await db.insertMatch(matchRow);
 
-    const names = [...parsed.appearances.map(a => a.name), ...parsed.goals.map(g => g.player), ...parsed.subs.flatMap(x => [x.off, x.on])];
+    const names = [...parsed.appearances.map(a => a.name), ...parsed.goals.map(g => g.player), ...parsed.subs.flatMap(x => [x.off, x.on]), ...parsed.kicks.map(k => k.player)];
     const players = names.length ? await ensurePlayers(names) : new Map();
     const pid = n => players.get(keyOf(n)).id;
     const kids = await db.saveMatchChildren(row.id, {
       appearances: parsed.appearances.map(a => ({ match_id: row.id, player_id: pid(a.name), side: a.side })),
       goals: parsed.goals.map(g => ({ match_id: row.id, player_id: pid(g.player), side: g.side, minute: g.minute, stoppage: g.stoppage, kind: g.kind })),
-      substitutions: parsed.subs.map(x => ({ match_id: row.id, side: x.side, player_off_id: pid(x.off), player_on_id: pid(x.on), minute: x.minute, stoppage: x.stoppage }))
+      substitutions: parsed.subs.map(x => ({ match_id: row.id, side: x.side, player_off_id: pid(x.off), player_on_id: pid(x.on), minute: x.minute, stoppage: x.stoppage })),
+      shootoutKicks: parsed.kicks.map(k => ({ match_id: row.id, side: k.side, player_id: pid(k.player), kick_no: k.kick_no, result: k.result }))
     }, !!editingId);
 
     state.matches = state.matches.filter(m => m.id !== row.id).concat(row);
     state.appearances = state.appearances.filter(a => a.match_id !== row.id).concat(kids.appearances);
     state.goals = state.goals.filter(g => g.match_id !== row.id).concat(kids.goals);
     state.substitutions = state.substitutions.filter(x => x.match_id !== row.id).concat(kids.substitutions);
+    state.shootoutKicks = state.shootoutKicks.filter(k => k.match_id !== row.id).concat(kids.shootoutKicks);
     await cleanupStadiums(); // e.g. the old ground after changing a match's stadium
     sortState();
     render();
@@ -328,6 +376,7 @@ async function deleteMatch(id) {
     state.goals = state.goals.filter(g => g.match_id !== id);
     state.appearances = state.appearances.filter(a => a.match_id !== id);
     state.substitutions = state.substitutions.filter(x => x.match_id !== id);
+    state.shootoutKicks = state.shootoutKicks.filter(k => k.match_id !== id);
     await cleanupStadiums();
     render();
   } catch (err) {
@@ -404,6 +453,17 @@ function subsHtml(m) {
   }).join("");
 }
 
+function kicksHtml(m) {
+  const pn = new Map(state.players.map(p => [p.id, p.name]));
+  const ks = state.shootoutKicks.filter(k => k.match_id === m.id).sort((a, b) => a.kick_no - b.kick_no);
+  return ["home", "away"].map(side => {
+    const list = ks.filter(k => k.side === side);
+    if (!list.length) return "";
+    const team = side === "home" ? m.home_team : m.away_team;
+    return `<div class="goal-line">🥅 <b>${escapeHtml(team)}</b> ${list.map(k => escapeHtml(`${KICK_ICON[k.result]} ${pn.get(k.player_id) || "?"}`)).join(", ")}</div>`;
+  }).join("");
+}
+
 function managersHtml(m) {
   if (!m.home_manager && !m.away_manager) return "";
   return `<div class="goal-line">🧥 Managers <b>${escapeHtml(m.home_manager || "?")}</b> v <b>${escapeHtml(m.away_manager || "?")}</b></div>`;
@@ -413,9 +473,9 @@ function matchCard(m) {
   const s = stadiumById(m.stadium_id);
   const where = s ? escapeHtml(s.name) + (placeText(s) ? " · " + escapeHtml(placeText(s)) : "") : "";
   const score = scoreText(m);
-  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.competition, legText(m.leg),
+  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.competition, legText(m.leg), m.extra_time && "after extra time",
     m.attendance != null && fmtInt(m.attendance) + " fans"].filter(Boolean).map(escapeHtml).join(" · ");
-  return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${managersHtml(m)}${goalsHtml(m)}${subsHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}</div>` : ""}</article>`;
+  return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${managersHtml(m)}${goalsHtml(m)}${subsHtml(m)}${kicksHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}${m.shootout_home != null ? `<small>${escapeHtml(m.shootout_home + "–" + m.shootout_away)} on pens</small>` : ""}</div>` : ""}</article>`;
 }
 
 function render() {

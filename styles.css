@@ -98,3 +98,13 @@ details.more>*:not(summary){margin-top:12px}
 .sub-row{display:grid;grid-template-columns:82px minmax(0,1fr) minmax(0,1fr) 70px auto;gap:8px;margin:0 0 8px}
 .sub-row .remove-btn{padding:8px 11px;font-size:16px;line-height:1}
 @media(max-width:520px){.sub-row{grid-template-columns:1fr 1fr}.sub-row [name=s_off],.sub-row [name=s_on]{grid-column:1/-1}.sub-row .remove-btn{justify-self:end}}
+
+/* ---- Penalty shoot-out ---- */
+.kick-row{display:grid;grid-template-columns:82px minmax(0,1fr) 110px auto;gap:8px;margin:0 0 8px}
+.kick-row .remove-btn{padding:8px 11px;font-size:16px;line-height:1}
+.match-score small{display:block;font:600 10px 'DM Sans',sans-serif;color:var(--muted);text-align:center;margin-top:4px;letter-spacing:.2px}
+@media(max-width:520px){.kick-row{grid-template-columns:1fr 1fr}.kick-row [name=k_player]{grid-column:1/-1;order:-1}.kick-row .remove-btn{justify-self:end}}
+
+/* ---- Checkbox rows ---- */
+details.more label.check{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;color:#344256;cursor:pointer}
+label.check input{width:auto;padding:0;margin:0;accent-color:#527a56}

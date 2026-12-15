@@ -52,13 +52,43 @@ function computeFacts() {
   addList("Top scorers you’ve seen", topN([...scorers].map(([id, n]) => ({ label: playerName.get(id) || "?", n, value: plural(n, "goal", "goals") })), 10));
   if (goals.length) {
     const pens = goals.filter(g => g.kind === "penalty").length, ogs = goals.filter(g => g.kind === "own_goal").length;
-    if (pens) cards.push({ label: "Penalties scored", value: fmtInt(pens), sub: "Spot-kicks you watched go in" });
+    if (pens) cards.push({ label: "Penalties scored", value: fmtInt(pens), sub: "In matches, shoot-outs not counted" });
     if (ogs) cards.push({ label: "Own goals", value: fmtInt(ogs), sub: "Oops" });
   }
   const seenCount = new Map();
   appearances.forEach(a => seenCount.set(a.player_id, (seenCount.get(a.player_id) || 0) + 1));
   addList("Players you’ve seen most", topN([...seenCount].map(([id, n]) => ({ label: playerName.get(id) || "?", n, value: plural(n, "match", "matches") })), 10).filter(r => r.n > 1 || seenCount.size <= 10));
   if (seenCount.size) cards.push({ label: "Different players seen", value: fmtInt(seenCount.size), sub: "Across your line-ups" });
+
+  /* ---- penalty shoot-outs ---- */
+  const shootouts = matches.filter(m => m.shootout_home != null);
+  if (shootouts.length) {
+    const kicks = state.shootoutKicks;
+    cards.push({ label: "Penalty shoot-outs", value: fmtInt(shootouts.length), sub: kicks.length ? `${plural(kicks.length, "kick", "kicks")} you saw taken` : "Nerves of steel" });
+    const longest = shootouts.reduce((a, m) => (m.shootout_home + m.shootout_away > a.shootout_home + a.shootout_away ? m : a));
+    const nb = lists.find(l => l.title === "Notable matches");
+    const row = { label: "Longest shoot-out", value: `${longest.shootout_home}–${longest.shootout_away}`, sub: vs(longest) };
+    if (nb) nb.rows.push(row); else addList("Notable matches", [row]);
+    const tally = result => {
+      const t = new Map();
+      kicks.filter(k => result === "scored" ? k.result === "scored" : k.result !== "scored").forEach(k => t.set(k.player_id, (t.get(k.player_id) || 0) + 1));
+      return topN([...t].map(([id, n]) => ({ label: playerName.get(id) || "?", n, value: plural(n, "kick", "kicks") })), 5);
+    };
+    addList("Shoot-out heroes (scored)", tally("scored"));
+    addList("Shoot-out misses (saved or missed)", tally("missed"));
+  }
+
+  /* ---- extra time ---- */
+  const et = matches.filter(m => m.extra_time);
+  if (et.length) {
+    const decided = et.filter(m => m.shootout_home == null && m.home_score != null && m.home_score !== m.away_score).length;
+    const onPens = et.filter(m => m.shootout_home != null).length;
+    const parts = [decided && `${decided} decided in extra time`, onPens && `${onPens} on penalties`].filter(Boolean);
+    cards.push({ label: "Extra-time matches", value: fmtInt(et.length), sub: parts.join(" · ") || "You got the full 120 minutes" });
+    const etIds = new Set(et.map(m => m.id));
+    const etGoals = goals.filter(g => etIds.has(g.match_id) && g.minute != null && g.minute >= 91 && g.minute <= 120).length;
+    if (etGoals) cards.push({ label: "Goals in extra time", value: fmtInt(etGoals), sub: "After the 90 minutes" });
+  }
 
   /* ---- substitutions ---- */
   const subs = state.substitutions;
