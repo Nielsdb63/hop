@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101b2b">
   <title>Hop — Your football story</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=14">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O" crossorigin="anonymous"></script>
 </head>
@@ -39,6 +39,7 @@
       <div class="sidebar-bottom">
         <div class="profile-mini"><span class="avatar">H</span><span><b>Football fan</b><small>Your personal groundlog</small></span></div>
         <small class="local-note" id="user-email"></small>
+        <button type="button" class="text-btn side-signout" data-export>Download my data</button>
         <button type="button" class="text-btn side-signout" data-signout>Sign out</button>
       </div>
     </aside>
@@ -93,7 +94,7 @@
         <form id="wishlist-form" class="inline-form"><input id="wish-name" placeholder="Stadium name" required><input id="wish-city" placeholder="City"><input id="wish-country" placeholder="Country"><button class="primary-btn">＋ Add stadium</button></form>
         <div id="wishlist-items" class="wish-list empty-state">Your dream grounds will live here.</div>
       </section>
-      <footer>HOP <span>·</span> Your football story, one ground at a time. <button type="button" class="text-btn footer-signout" data-signout>Sign out</button></footer>
+      <footer>HOP <span>·</span> Your football story, one ground at a time. <button type="button" class="text-btn footer-signout" data-export>Download my data</button><button type="button" class="text-btn footer-signout" data-signout>Sign out</button></footer>
     </main>
   </div>
 
@@ -103,14 +104,18 @@
       <label>Home team<input name="home" required placeholder="e.g. Liverpool"></label>
       <label>Away team<input name="away" required placeholder="e.g. Arsenal"></label>
       <div class="form-row"><label>Stadium<input name="stadium" required placeholder="e.g. Anfield"></label><label>City<input name="city" placeholder="e.g. Liverpool"></label></div>
-      <div class="form-row"><label>Country<input name="country" placeholder="e.g. England"></label><label>Competition<input name="competition" placeholder="e.g. Premier League"></label></div>
-      <div class="form-row"><label>Date<input name="date" type="date" required></label><label>Gender<select name="gender"><option value="men" selected>Men</option><option value="women">Women</option></select></label></div>
-      <label>Score (optional)<span class="score-inputs"><input name="home_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Home" aria-label="Home score"><b>–</b><input name="away_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Away" aria-label="Away score"></span></label>
+      <div class="form-row"><label>Country<input name="country" placeholder="e.g. England"></label><label>Competition<input name="competition" list="competition-list" placeholder="e.g. Premier League" autocomplete="off"></label></div>
+      <div class="form-row"><label>Tier (level of the competition)<select name="tier"><option value="">Not set</option><option value="1">1 – highest level</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label><label>Gender<select name="gender"><option value="men" selected>Men</option><option value="women">Women</option></select></label></div>
+      <div class="form-row"><label>Date<input name="date" type="date" required></label><label>Score (optional)<span class="score-inputs"><input name="home_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Home" aria-label="Home score"><b>–</b><input name="away_score" type="number" min="0" max="99" step="1" inputmode="numeric" placeholder="Away" aria-label="Away score"></span></label></div>
+      <label>I supported<select name="supported"><option value="">Nobody in particular</option><option value="home">Home team</option><option value="away">Away team</option></select></label>
 
-      <details class="more" id="more-details"><summary>More match details (kick-off, crowd, leg, extra time, capacity, managers)</summary>
+      <details class="more" id="more-details"><summary>More match details (kick-off, crowd, leg, extra time, capacity, managers, referee, ticket, weather)</summary>
         <div class="form-row"><label>Kick-off time<input name="kickoff" type="time"></label><label>Two-legged tie?<select name="leg"><option value="">No, a single match</option><option value="1">1st leg</option><option value="2">2nd leg</option></select></label></div>
         <div class="form-row"><label>Attendance<input name="attendance" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 53000"></label><label>Stadium capacity<input name="capacity" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 61276"></label></div>
         <div class="form-row"><label>Home manager<input name="home_manager" list="manager-list" placeholder="e.g. Arne Slot" autocomplete="off"></label><label>Away manager<input name="away_manager" list="manager-list" placeholder="e.g. Mikel Arteta" autocomplete="off"></label></div>
+        <div class="form-row"><label>Referee<input name="referee" list="referee-list" placeholder="e.g. Michael Oliver" autocomplete="off"></label><label>Ticket price<span class="price-inputs"><input name="ticket_price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="e.g. 250" aria-label="Ticket price"><input name="ticket_currency" list="currency-list" maxlength="3" placeholder="DKK" aria-label="Currency" autocomplete="off"></span></label></div>
+        <div class="form-row"><label>Weather<select name="weather"><option value="">Unknown</option><option value="clear">☀️ Clear</option><option value="cloudy">☁️ Cloudy</option><option value="fog">🌫️ Fog</option><option value="rain">🌧️ Rain</option><option value="snow">❄️ Snow</option><option value="storm">⛈️ Thunderstorm</option></select></label><label>Temperature (°C)<input name="temperature" type="number" min="-60" max="60" step="1" inputmode="numeric" placeholder="e.g. 8"></label></div>
+        <div class="weather-fetch"><button type="button" class="secondary-btn sm" id="fetch-weather">Fetch weather automatically</button><small id="weather-status" class="hint"></small></div>
         <label class="check"><input type="checkbox" name="extra_time"> Went to extra time</label>
       </details>
 
@@ -150,17 +155,20 @@
     </form>
     <datalist id="player-list"></datalist>
     <datalist id="manager-list"></datalist>
+    <datalist id="referee-list"></datalist>
+    <datalist id="competition-list"></datalist>
+    <datalist id="currency-list"><option value="DKK"><option value="EUR"><option value="SEK"><option value="NOK"><option value="GBP"><option value="USD"><option value="CZK"><option value="PLN"><option value="CHF"></datalist>
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
-  <script src="config.js?v=12"></script>
-  <script src="db.js?v=12"></script>
-  <script src="map.js?v=12"></script>
-  <script src="facts.js?v=12"></script>
-  <script src="app.js?v=12"></script>
+  <script src="config.js?v=14"></script>
+  <script src="db.js?v=14"></script>
+  <script src="map.js?v=14"></script>
+  <script src="facts.js?v=14"></script>
+  <script src="app.js?v=14"></script>
   <script>
     // Warns when a site file is missing or from an older upload (e.g. after uploading only some files).
     (function () {
-      var want = "11", files = ["config.js", "db.js", "map.js", "facts.js", "app.js"], have = window.HOP_FILES || {};
+      var want = "13", files = ["config.js", "db.js", "map.js", "facts.js", "app.js"], have = window.HOP_FILES || {};
       var bad = files.filter(function (f) { return have[f] !== want; });
       var b = document.getElementById("file-warning");
       b.hidden = bad.length === 0;

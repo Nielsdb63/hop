@@ -1,4 +1,4 @@
-(window.HOP_FILES = window.HOP_FILES || {})["config.js"] = "11"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["config.js"] = "13"; // build stamp: the page warns if files are out of sync
 // Supabase connection. The publishable key is meant to be public: what it can do is
 // limited by the Row Level Security rules in supabase/schema.sql (nothing without logging in).
 // NEVER put the secret / service_role key in this repo.

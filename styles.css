@@ -119,3 +119,12 @@ label.check input{width:auto;padding:0;margin:0;accent-color:#527a56}
 .card-row{display:grid;grid-template-columns:82px minmax(0,1fr) 70px 150px auto;gap:8px;margin:0 0 8px}
 .card-row .remove-btn{padding:8px 11px;font-size:16px;line-height:1}
 @media(max-width:520px){.card-row{grid-template-columns:1fr 1fr}.card-row [name=c_player]{grid-column:1/-1;order:-1}.card-row .remove-btn{justify-self:end}}
+
+/* ---- Ticket, weather, fact notes ---- */
+.price-inputs{display:flex;gap:8px}
+.price-inputs input:first-child{flex:1;min-width:0}
+.price-inputs input:last-child{width:92px;text-transform:uppercase}
+.weather-fetch{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:-2px 0 12px}
+.weather-fetch .hint{margin:0;flex:1;min-width:180px}
+.rank-note{font-size:11px;color:var(--muted);margin:12px 0 0;line-height:1.55}
+.rank-card.plain li{grid-template-columns:1fr auto}

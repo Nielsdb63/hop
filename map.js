@@ -1,4 +1,4 @@
-(window.HOP_FILES = window.HOP_FILES || {})["map.js"] = "11"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["map.js"] = "13"; // build stamp: the page warns if files are out of sync
 /* Hop — stadium map
  * Leaflet + OpenStreetMap tiles; Nominatim (OpenStreetMap) finds a stadium's coordinates once,
  * and they are then stored on the stadium row in Supabase (lat / lng).

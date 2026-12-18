@@ -1,4 +1,4 @@
-(window.HOP_FILES = window.HOP_FILES || {})["app.js"] = "11"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["app.js"] = "13"; // build stamp: the page warns if files are out of sync
 /* Hop — app shell, login, forms and rendering.
  * Data lives in Supabase (db.js); the map lives in map.js; fun facts in facts.js.
  * Nothing is stored in the browser except the login session. */
@@ -14,7 +14,10 @@ let editingId = null; // id of the match being edited, or null when logging a ne
 /* ---------- helpers ---------- */
 
 const normName = s => String(s ?? "").trim().replace(/\s+/g, " ");
-const keyOf = s => normName(s).toLowerCase();
+// Names are compared without accents or capitals: "Marcos López", "marcos lopez" and "Brøndby"/"Brondby" match.
+const FOLD_LETTERS = { "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "đ": "d", "ð": "d", "þ": "th", "ł": "l", "ı": "i", "ħ": "h" };
+const foldKey = s => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[øæœßđðþłıħ]/g, c => FOLD_LETTERS[c]);
+const keyOf = s => foldKey(normName(s));
 const errMsg = err => (err && err.message) || String(err);
 // A "missing column/table" error means the database hasn't had all the SQL updates yet.
 const errHint = err => /schema cache|could not find the|does not exist/i.test(errMsg(err))
@@ -108,7 +111,69 @@ function fillPlayerList() {
   $("#player-list").innerHTML = state.players.map(p => `<option value="${escapeHtml(p.name)}"></option>`).join("");
   const managers = [...new Set(state.matches.flatMap(m => [m.home_manager, m.away_manager]).filter(Boolean))].sort();
   $("#manager-list").innerHTML = managers.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
+  const referees = [...new Set(state.matches.map(m => m.referee).filter(Boolean))].sort();
+  $("#referee-list").innerHTML = referees.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
+  const comps = [...new Map(state.matches.filter(m => m.competition).map(m => [keyOf(m.competition), m.competition])).values()].sort();
+  $("#competition-list").innerHTML = comps.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
 }
+
+// Typing a competition you've logged before fills in the tier you gave it last time.
+form.elements.competition.addEventListener("change", () => {
+  if (form.elements.tier.value) return;
+  const prev = state.matches.filter(x => x.tier != null && x.competition && keyOf(x.competition) === keyOf(form.elements.competition.value))
+    .sort((a, b) => b.match_date.localeCompare(a.match_date))[0];
+  if (prev) form.elements.tier.value = prev.tier;
+});
+
+// The "I supported" options show the real team names.
+function syncSupportedLabels() {
+  const sel = form.elements.supported, home = normName(form.elements.home.value), away = normName(form.elements.away.value);
+  sel.options[1].textContent = home ? `${home} (home)` : "Home team";
+  sel.options[2].textContent = away ? `${away} (away)` : "Away team";
+}
+form.elements.home.addEventListener("input", syncSupportedLabels);
+form.elements.away.addEventListener("input", syncSupportedLabels);
+
+const lastCurrency = () => {
+  const m = state.matches.filter(x => x.ticket_currency).sort((a, b) => b.match_date.localeCompare(a.match_date))[0];
+  return m ? m.ticket_currency : "";
+};
+
+/* ---- weather lookup (Open-Meteo historical archive: free, no key) ---- */
+const WEATHER_ICON = { clear: "☀️", cloudy: "☁️", fog: "🌫️", rain: "🌧️", snow: "❄️", storm: "⛈️" };
+function weatherFromCode(code) { // WMO weather codes
+  if (code === 0 || code === 1) return "clear";
+  if (code === 2 || code === 3) return "cloudy";
+  if (code === 45 || code === 48) return "fog";
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return "rain";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+  if (code >= 95 && code <= 99) return "storm";
+  return null;
+}
+async function fetchWeather() {
+  const status = $("#weather-status"), date = form.elements.date.value;
+  const stadium = findStadiumByName(form.elements.stadium.value);
+  if (!date) { status.textContent = "Pick the date first."; return; }
+  if (!stadium || stadium.lat == null) { status.textContent = "This stadium isn’t on your map yet. Save the match, wait for its pin, then edit the match and try again."; return; }
+  const kickoff = form.elements.kickoff.value || "19:00";
+  const hour = Math.min(23, Number(kickoff.slice(0, 2)) + 1); // roughly the middle of the match
+  const stamp = `${date}T${String(hour).padStart(2, "0")}:00`;
+  status.textContent = "Looking up…";
+  try {
+    const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${stadium.lat}&longitude=${stadium.lng}&start_date=${date}&end_date=${date}&hourly=temperature_2m,weather_code&timezone=auto`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const h = (await res.json()).hourly || {};
+    const i = (h.time || []).indexOf(stamp);
+    if (i < 0 || h.temperature_2m[i] == null) { status.textContent = "No weather data for that moment (very recent matches can take a few days)."; return; }
+    form.elements.temperature.value = Math.round(h.temperature_2m[i]);
+    form.elements.weather.value = weatherFromCode(h.weather_code[i]) || "";
+    status.textContent = "Filled in from Open-Meteo. Approximate: a ~25 km grid, the hour after kick-off.";
+  } catch (err) {
+    status.textContent = "Couldn’t fetch the weather: " + errMsg(err);
+  }
+}
+$("#fetch-weather").addEventListener("click", fetchWeather);
 
 function populateForm(m) {
   const s = stadiumById(m.stadium_id) || {};
@@ -116,10 +181,12 @@ function populateForm(m) {
   const set = (name, v) => { form.elements[name].value = v ?? ""; };
   set("home", m.home_team); set("away", m.away_team);
   set("stadium", s.name); set("city", s.city); set("country", s.country); set("capacity", s.capacity);
-  set("competition", m.competition); set("date", m.match_date); set("gender", m.gender === "women" ? "women" : "men");
+  set("competition", m.competition); set("tier", m.tier); set("date", m.match_date); set("gender", m.gender === "women" ? "women" : "men");
   set("home_score", m.home_score); set("away_score", m.away_score);
   set("kickoff", timeText(m.kickoff_time)); set("leg", m.leg); set("attendance", m.attendance);
   set("notes", m.notes);
+  set("supported", m.supported_side); set("referee", m.referee); set("weather", m.weather); set("temperature", m.temperature_c);
+  set("ticket_price", m.ticket_price); set("ticket_currency", m.ticket_currency);
   set("home_manager", m.home_manager); set("away_manager", m.away_manager);
   set("so_home", m.shootout_home); set("so_away", m.shootout_away);
   form.elements.extra_time.checked = !!m.extra_time;
@@ -146,10 +213,12 @@ function openDialog(match) {
   $("#dialog-title").textContent = match ? "Edit match" : "Log a match";
   $("#save-match").textContent = match ? "Save changes" : "Save match";
   fillPlayerList();
-  if (match) populateForm(match);
+  $("#weather-status").textContent = "";
+  if (match) populateForm(match); else form.elements.ticket_currency.value = lastCurrency();
+  syncSupportedLabels();
   // open the optional sections only when they hold something
   const filled = (...names) => names.some(n => String(form.elements[n].value).trim() !== "");
-  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity", "home_manager", "away_manager") || form.elements.extra_time.checked;
+  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity", "home_manager", "away_manager", "referee", "ticket_price", "weather", "temperature") || form.elements.extra_time.checked;
   $("#more-goals").open = !!$("#goal-rows").children.length;
   $("#more-subs").open = !!$("#sub-rows").children.length;
   $("#more-cards").open = !!$("#card-rows").children.length;
@@ -213,6 +282,17 @@ function readForm() {
   if (Number.isNaN(attendance)) return { error: "Attendance must be a whole number." };
   const capacity = int(f.capacity, 1, 1000000);
   if (Number.isNaN(capacity)) return { error: "Stadium capacity must be a whole number." };
+
+  const temperature = int(f.temperature, -60, 60);
+  if (Number.isNaN(temperature)) return { error: "Temperature must be a whole number of degrees between -60 and 60." };
+  let price = null, currency = null;
+  if (String(f.ticket_price).trim() !== "") {
+    price = Number(f.ticket_price);
+    if (!Number.isFinite(price) || price < 0 || price > 9999999) return { error: "Ticket price must be a number, 0 or more." };
+    price = Math.round(price * 100) / 100;
+    currency = normName(f.ticket_currency).toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) return { error: "Add the ticket currency as three letters, for example DKK or EUR." };
+  }
 
   const goals = [];
   for (const row of form.querySelectorAll(".goal-row")) {
@@ -306,10 +386,17 @@ function readForm() {
       leg: f.leg ? Number(f.leg) : null,
       home_manager: normName(f.home_manager) || null,
       away_manager: normName(f.away_manager) || null,
+      tier: f.tier ? Number(f.tier) : null,
       gender: f.gender === "women" ? "women" : "men",
       extra_time: form.elements.extra_time.checked,
       shootout_home: soHome,
       shootout_away: soAway,
+      supported_side: f.supported === "home" || f.supported === "away" ? f.supported : null,
+      referee: normName(f.referee) || null,
+      weather: f.weather || null,
+      temperature_c: temperature,
+      ticket_price: price,
+      ticket_currency: currency,
       notes: f.notes.trim() || null
     },
     goals,
@@ -537,8 +624,11 @@ function matchCard(m) {
   const s = stadiumById(m.stadium_id);
   const where = s ? escapeHtml(s.name) + (placeText(s) ? " · " + escapeHtml(placeText(s)) : "") : "";
   const score = scoreText(m);
-  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.gender === "women" && "women’s match", m.competition, legText(m.leg), m.extra_time && "after extra time",
-    m.attendance != null && fmtNum(m.attendance) + " fans"].filter(Boolean).map(escapeHtml).join(" · ");
+  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.gender === "women" && "women’s match", m.competition, m.tier && "tier " + m.tier, legText(m.leg), m.extra_time && "after extra time",
+    m.attendance != null && fmtNum(m.attendance) + " fans",
+    m.supported_side && "supported " + (m.supported_side === "home" ? m.home_team : m.away_team), m.referee && "ref. " + m.referee,
+    (m.weather || m.temperature_c != null) && [WEATHER_ICON[m.weather], m.temperature_c != null && m.temperature_c + "°C"].filter(Boolean).join(" "),
+    m.ticket_price != null && `ticket ${fmtNum(m.ticket_price)} ${m.ticket_currency}`].filter(Boolean).map(escapeHtml).join(" · ");
   return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${managersHtml(m)}${goalsHtml(m)}${cardsHtml(m)}${subsHtml(m)}${kicksHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}${m.shootout_home != null ? `<small>${escapeHtml(m.shootout_home + "–" + m.shootout_away)} on pens</small>` : ""}</div>` : ""}</article>`;
 }
 
@@ -590,6 +680,57 @@ function render() {
   safely("the fun facts", () => renderFacts());
   safely("the map", () => refreshMap());
 }
+
+/* ---------- export (download everything as one readable file) ---------- */
+
+// Everything in one structure with names instead of ids, and without any account details.
+function buildExport() {
+  const pn = new Map(state.players.map(p => [p.id, p.name]));
+  const name = id => pn.get(id) || null;
+  const group = list => { const g = new Map(); list.forEach(x => { if (!g.has(x.match_id)) g.set(x.match_id, []); g.get(x.match_id).push(x); }); return g; };
+  const goals = group(state.goals), cards = group(state.cards), subs = group(state.substitutions), kicks = group(state.shootoutKicks), apps = group(state.appearances);
+  const byTime = (a, b) => (a.minute ?? 999) - (b.minute ?? 999) || (a.stoppage || 0) - (b.stoppage || 0);
+  const at = x => ({ minute: x.minute, stoppage: x.stoppage });
+  const matches = [...state.matches]
+    .sort((a, b) => a.match_date.localeCompare(b.match_date) || (a.kickoff_time || "").localeCompare(b.kickoff_time || ""))
+    .map(m => {
+      const st = stadiumById(m.stadium_id) || {};
+      const side = x => (apps.get(m.id) || []).filter(a => a.side === x).map(a => name(a.player_id)).filter(Boolean).sort();
+      return {
+        date: m.match_date, kickoff_time: timeText(m.kickoff_time) || null,
+        home_team: m.home_team, away_team: m.away_team, home_score: m.home_score, away_score: m.away_score,
+        competition: m.competition, tier: m.tier, gender: m.gender, extra_time: !!m.extra_time, leg: m.leg, attendance: m.attendance,
+        home_manager: m.home_manager, away_manager: m.away_manager,
+        shootout: m.shootout_home == null ? null : { home: m.shootout_home, away: m.shootout_away },
+        supported: m.supported_side ? (m.supported_side === "home" ? m.home_team : m.away_team) : null,
+        referee: m.referee, weather: m.weather, temperature_c: m.temperature_c,
+        ticket: m.ticket_price == null ? null : { price: Number(m.ticket_price), currency: m.ticket_currency },
+        notes: m.notes,
+        stadium: { name: st.name, city: st.city, country: st.country, capacity: st.capacity, lat: st.lat, lng: st.lng },
+        goals: (goals.get(m.id) || []).sort(byTime).map(g => ({ side: g.side, player: name(g.player_id), ...at(g), kind: g.kind })),
+        cards: (cards.get(m.id) || []).sort(byTime).map(c => ({ side: c.side, player: name(c.player_id), ...at(c), kind: c.kind })),
+        substitutions: (subs.get(m.id) || []).sort(byTime).map(x => ({ side: x.side, player_off: name(x.player_off_id), player_on: name(x.player_on_id), ...at(x) })),
+        shootout_kicks: (kicks.get(m.id) || []).sort((a, b) => a.kick_no - b.kick_no).map(k => ({ kick_no: k.kick_no, side: k.side, player: name(k.player_id), result: k.result })),
+        players: { home: side("home"), away: side("away") }
+      };
+    });
+  const used = new Set(state.matches.map(m => m.stadium_id));
+  const wishlist = state.stadiums.filter(x => x.wishlisted && !used.has(x.id)).map(x => ({ name: x.name, city: x.city, country: x.country, capacity: x.capacity, lat: x.lat, lng: x.lng }));
+  return {
+    app: "hop", exported_at: new Date().toISOString(),
+    counts: { matches: matches.length, stadiums_visited: used.size, wishlist: wishlist.length, players: state.players.length, goals: state.goals.length, cards: state.cards.length, substitutions: state.substitutions.length, shootout_kicks: state.shootoutKicks.length },
+    matches, wishlist
+  };
+}
+
+function downloadExport() {
+  const blob = new Blob([JSON.stringify(buildExport(), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: `hop-data-${new Date().toISOString().slice(0, 10)}.json` });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+document.querySelectorAll("[data-export]").forEach(b => b.addEventListener("click", () => safely("the download", downloadExport)));
 
 /* ---------- login ---------- */
 
