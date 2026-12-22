@@ -1,4 +1,4 @@
-(window.HOP_FILES = window.HOP_FILES || {})["db.js"] = "13"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["db.js"] = "14"; // build stamp: the page warns if files are out of sync
 /* Hop — Supabase client and data access.
  * Every row is owned by the logged-in user and protected by Row Level Security (supabase/*.sql).
  * Loaded after config.js and before map.js / facts.js / app.js. */

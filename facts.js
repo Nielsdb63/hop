@@ -1,4 +1,4 @@
-(window.HOP_FILES = window.HOP_FILES || {})["facts.js"] = "13"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["facts.js"] = "14"; // build stamp: the page warns if files are out of sync
 /* Hop — fun facts. Pure calculations over `state` (see app.js); only shows what the data supports.
  * Loaded before app.js; everything here runs at call time. */
 
@@ -189,6 +189,34 @@ function computeFacts() {
   appearances.forEach(a => seenCount.set(keyOfPlayer(a.player_id), { id: a.player_id, n: ((seenCount.get(keyOfPlayer(a.player_id)) || {}).n || 0) + 1 }));
   addList("Players you’ve seen most", topN([...seenCount.values()].map(v => ({ label: nameOf(v.id), n: v.n, value: plural(v.n, "match", "matches") })), 10).filter(r => r.n > 1 || seenCount.size <= 10));
   if (seenCount.size) card("Different players seen", fmtInt(seenCount.size), "Across your line-ups");
+
+  /* ---- players seen for different teams ---- */
+  if (appearances.length) {
+    const ym = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+    const trail = new Map();
+    appearances.forEach(a => {
+      const m = matchById.get(a.match_id); if (!m) return;
+      const team = a.side === "home" ? m.home_team : m.away_team, k = keyOfPlayer(a.player_id);
+      if (!trail.has(k)) trail.set(k, { id: a.player_id, stops: [] });
+      trail.get(k).stops.push({ team, tkey: keyOf(team), date: m.match_date });
+    });
+    const movers = [];
+    trail.forEach(v => {
+      v.stops.sort((a, b) => a.date.localeCompare(b.date));
+      const journey = [];
+      v.stops.forEach(s => {
+        const last = journey[journey.length - 1];
+        if (last && last.tkey === s.tkey) last.to = s.date; else journey.push({ team: s.team, tkey: s.tkey, from: s.date, to: s.date });
+      });
+      const distinct = new Set(journey.map(j => j.tkey)).size;
+      if (distinct > 1) movers.push({ id: v.id, journey, distinct });
+    });
+    card("Players seen for different teams", fmtInt(movers.length), `of ${plural(trail.size, "player", "players")} you’ve seen${movers.length ? "" : " so far"}`);
+    addList("Players seen for different teams", topN(movers.map(v => ({
+      label: nameOf(v.id), n: v.distinct, value: plural(v.distinct, "team", "teams"),
+      sub: v.journey.map(j => `${j.team} (${ym(j.from)}${ym(j.to) !== ym(j.from) ? " – " + ym(j.to) : ""})`).join(" → ")
+    })), 10), "Players and teams are matched by name, so keep names spelled the same. Two different players with the same name count as one.");
+  }
 
   /* ---- minutes watched ---- */
   if (matches.length) {
@@ -393,6 +421,23 @@ function computeFacts() {
   const wx = new Map();
   matches.filter(m => m.weather).forEach(m => wx.set(m.weather, (wx.get(m.weather) || 0) + 1));
   addList("Weather you’ve seen", [...wx].map(([k, n]) => ({ label: WEATHER_LABEL[k] || k, n, value: plural(n, "match", "matches") })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)));
+
+  /* ---- daylight or dark ---- */
+  const lit = matches.filter(m => m.light);
+  if (lit.length) {
+    const by = { daylight: [], dusk: [], dark: [] };
+    lit.forEach(m => { if (by[m.light]) by[m.light].push(m); });
+    const name = { daylight: "☀️ Daylight", dusk: "🌆 Dusk", dark: "🌙 Dark (floodlights)" };
+    const avg = (arr, fn) => arr.length ? arr.reduce((n, m) => n + fn(m), 0) / arr.length : null;
+    addList("Daylight v dark", Object.entries(by).filter(([, l]) => l.length).map(([k, l]) => {
+      const sc = l.filter(m => m.home_score != null && m.away_score != null), cr = l.filter(m => m.attendance != null);
+      return {
+        label: name[k], value: plural(l.length, "match", "matches"),
+        sub: [sc.length && `${avg(sc, m => m.home_score + m.away_score).toFixed(1)} goals per match`, state.cards.length && `${avg(l, m => cardsIn.get(m.id) || 0).toFixed(1)} cards per match`, cr.length && `average crowd ${fmtInt(Math.round(avg(cr, m => m.attendance)))}`].filter(Boolean).join(" · ")
+      };
+    }), "Dusk means the match started in daylight and ended in the dark.", true);
+    card("Played in the dark", fmtInt(by.dark.length), `${by.dusk.length ? `plus ${by.dusk.length} at dusk · ` : ""}${by.daylight.length} in daylight`);
+  }
 
   /* ---- tickets ---- */
   const byCur = new Map();

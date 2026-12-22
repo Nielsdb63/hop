@@ -128,3 +128,9 @@ label.check input{width:auto;padding:0;margin:0;accent-color:#527a56}
 .weather-fetch .hint{margin:0;flex:1;min-width:180px}
 .rank-note{font-size:11px;color:var(--muted);margin:12px 0 0;line-height:1.55}
 .rank-card.plain li{grid-template-columns:1fr auto}
+
+/* ---- Light row, auto-fill ---- */
+.form-row > .weather-fetch{margin:0;align-self:end}
+.heading-actions{display:flex;gap:10px;align-items:center}
+.backfill-status{margin:-8px 0 14px;min-height:0}
+.backfill-status:empty{display:none}

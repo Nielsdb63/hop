@@ -1,4 +1,4 @@
-(window.HOP_FILES = window.HOP_FILES || {})["app.js"] = "13"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["app.js"] = "14"; // build stamp: the page warns if files are out of sync
 /* Hop — app shell, login, forms and rendering.
  * Data lives in Supabase (db.js); the map lives in map.js; fun facts in facts.js.
  * Nothing is stored in the browser except the login session. */
@@ -113,6 +113,8 @@ function fillPlayerList() {
   $("#manager-list").innerHTML = managers.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
   const referees = [...new Set(state.matches.map(m => m.referee).filter(Boolean))].sort();
   $("#referee-list").innerHTML = referees.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
+  const teamNames = [...new Map(state.matches.flatMap(m => [m.home_team, m.away_team]).map(n => [keyOf(n), n])).values()].sort();
+  $("#team-list").innerHTML = teamNames.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
   const comps = [...new Map(state.matches.filter(m => m.competition).map(m => [keyOf(m.competition), m.competition])).values()].sort();
   $("#competition-list").innerHTML = comps.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
 }
@@ -150,30 +152,115 @@ function weatherFromCode(code) { // WMO weather codes
   if (code >= 95 && code <= 99) return "storm";
   return null;
 }
+const LIGHT_ICON = { daylight: "☀️", dusk: "🌆", dark: "🌙" };
+const MATCH_WINDOW_MIN = 110; // kick-off to full-time, roughly
+
+// The wall-clock date and time in a time zone at a moment (seconds since 1970).
+function wallClock(epochSec, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date(epochSec * 1000)).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hh: Number(p.hour), mm: Number(p.minute) };
+}
+
+// The moment (seconds since 1970) when the wall clock in a time zone shows `date` hh:mm. Handles summer and winter time.
+function zonedEpoch(date, hh, mm, tz) {
+  const [y, mo, d] = date.split("-").map(Number), want = Date.UTC(y, mo - 1, d, hh, mm);
+  let guess = want;
+  for (let i = 0; i < 3; i++) {
+    const w = wallClock(guess / 1000, tz), [wy, wmo, wd] = w.date.split("-").map(Number);
+    guess -= Date.UTC(wy, wmo - 1, wd, w.hh, w.mm) - want;
+  }
+  return guess / 1000;
+}
+
+// daylight = all of the match between sunrise and sunset; dark = none of it; dusk = daylight fades during the match.
+function lightFromSun(kick, rise, set, minutes = MATCH_WINDOW_MIN) {
+  const end = kick + minutes * 60;
+  if (end <= rise || kick >= set) return "dark";
+  if (kick >= rise && end <= set) return "daylight";
+  return "dusk";
+}
+
+const shiftDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+
+// Temperature, weather and light for a match, from Open-Meteo. Times are requested as absolute moments and converted
+// with the stadium's own time zone, because the API's local times ignore summer/winter time for past dates.
+async function loadSky(stadium, date, kickoff) {
+  const lastSafe = shiftDay(new Date().toISOString().slice(0, 10), -6);       // the archive trails real time by about 5 days
+  const end = shiftDay(date, 1) <= lastSafe ? shiftDay(date, 1) : date;
+  const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${stadium.lat}&longitude=${stadium.lng}&start_date=${shiftDay(date, -1)}&end_date=${end}&hourly=temperature_2m,weather_code&daily=sunrise,sunset&timezone=auto&timeformat=unixtime`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const j = await res.json(), tz = j.timezone || "UTC";
+  const [hh, mm] = (kickoff || "19:00").split(":").map(Number);
+  const kick = zonedEpoch(date, hh, mm, tz);
+  const out = { temperature: null, weather: null, light: null };
+
+  const hrs = j.hourly || {}, times = hrs.time || [], target = kick + 3600;     // the hour after kick-off, roughly mid-match
+  let best = -1;
+  times.forEach((t, i) => { if (best < 0 || Math.abs(t - target) < Math.abs(times[best] - target)) best = i; });
+  if (best >= 0 && Math.abs(times[best] - target) <= 1800 && (hrs.temperature_2m || [])[best] != null) {
+    out.temperature = Math.round(hrs.temperature_2m[best]);
+    out.weather = weatherFromCode((hrs.weather_code || [])[best]);
+  }
+  if (kickoff) {
+    const dly = j.daily || {}, k = (dly.time || []).findIndex((_, n) => dly.sunrise[n] != null && dly.sunset[n] != null && wallClock(dly.sunrise[n], tz).date === date);
+    if (k >= 0) out.light = lightFromSun(kick, dly.sunrise[k], dly.sunset[k]);
+  }
+  return out;
+}
+
 async function fetchWeather() {
   const status = $("#weather-status"), date = form.elements.date.value;
   const stadium = findStadiumByName(form.elements.stadium.value);
   if (!date) { status.textContent = "Pick the date first."; return; }
   if (!stadium || stadium.lat == null) { status.textContent = "This stadium isn’t on your map yet. Save the match, wait for its pin, then edit the match and try again."; return; }
-  const kickoff = form.elements.kickoff.value || "19:00";
-  const hour = Math.min(23, Number(kickoff.slice(0, 2)) + 1); // roughly the middle of the match
-  const stamp = `${date}T${String(hour).padStart(2, "0")}:00`;
+  const kickoff = form.elements.kickoff.value;
   status.textContent = "Looking up…";
   try {
-    const url = `https://archive-api.open-meteo.com/v1/archive?latitude=${stadium.lat}&longitude=${stadium.lng}&start_date=${date}&end_date=${date}&hourly=temperature_2m,weather_code&timezone=auto`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const h = (await res.json()).hourly || {};
-    const i = (h.time || []).indexOf(stamp);
-    if (i < 0 || h.temperature_2m[i] == null) { status.textContent = "No weather data for that moment (very recent matches can take a few days)."; return; }
-    form.elements.temperature.value = Math.round(h.temperature_2m[i]);
-    form.elements.weather.value = weatherFromCode(h.weather_code[i]) || "";
-    status.textContent = "Filled in from Open-Meteo. Approximate: a ~25 km grid, the hour after kick-off.";
+    const sky = await loadSky(stadium, date, kickoff);
+    if (sky.temperature == null && !sky.light) { status.textContent = "No weather data for that moment (very recent matches can take a few days)."; return; }
+    if (sky.temperature != null) { form.elements.temperature.value = sky.temperature; form.elements.weather.value = sky.weather || ""; }
+    if (sky.light) form.elements.light.value = sky.light;
+    status.textContent = "Filled in from Open-Meteo, approximate (a ~25 km grid, the hour after kick-off). " +
+      (kickoff ? "The light follows sunrise and sunset at the stadium." : "Add the kick-off time to get the light too (the weather assumed 19:00).");
   } catch (err) {
     status.textContent = "Couldn’t fetch the weather: " + errMsg(err);
   }
 }
 $("#fetch-weather").addEventListener("click", fetchWeather);
+
+// Fill in weather and light for existing matches that miss them. Never overwrites what you entered.
+async function backfillSky() {
+  const btn = $("#backfill"), status = $("#backfill-status");
+  const todo = state.matches.filter(m => m.weather == null || m.temperature_c == null || m.light == null);
+  if (!todo.length) { status.textContent = "Nothing to fill in: every match already has weather and light."; return; }
+  let filled = 0, noPin = 0, noKickoff = 0, noData = 0, failed = 0;
+  btn.disabled = true;
+  for (const [i, m] of todo.entries()) {
+    status.textContent = `Looking up match ${i + 1} of ${todo.length}…`;
+    const st = stadiumById(m.stadium_id);
+    if (!st || st.lat == null) { noPin++; continue; }
+    if (!m.kickoff_time) { noKickoff++; continue; }
+    try {
+      const sky = await loadSky(st, m.match_date, timeText(m.kickoff_time));
+      const patch = {};
+      if (m.weather == null && sky.weather) patch.weather = sky.weather;
+      if (m.temperature_c == null && sky.temperature != null) patch.temperature_c = sky.temperature;
+      if (m.light == null && sky.light) patch.light = sky.light;
+      if (Object.keys(patch).length) { Object.assign(m, await db.updateMatch(m.id, patch)); filled++; } else noData++;
+    } catch (err) {
+      console.warn("Hop: weather lookup failed for", m.match_date, err);
+      failed++;
+    }
+    await sleep(300); // gentle on the free service
+  }
+  btn.disabled = false;
+  render();
+  const skipped = [noPin && `${noPin} without a map pin`, noKickoff && `${noKickoff} without a kick-off time`, noData && `${noData} with no data available`, failed && `${failed} failed`].filter(Boolean);
+  status.textContent = `Updated ${plural(filled, "match", "matches")}.` + (skipped.length ? ` Skipped: ${skipped.join(", ")}.` : "");
+}
+$("#backfill").addEventListener("click", () => backfillSky().catch(err => showError("Auto-fill stopped: " + errMsg(err))));
 
 function populateForm(m) {
   const s = stadiumById(m.stadium_id) || {};
@@ -185,7 +272,7 @@ function populateForm(m) {
   set("home_score", m.home_score); set("away_score", m.away_score);
   set("kickoff", timeText(m.kickoff_time)); set("leg", m.leg); set("attendance", m.attendance);
   set("notes", m.notes);
-  set("supported", m.supported_side); set("referee", m.referee); set("weather", m.weather); set("temperature", m.temperature_c);
+  set("light", m.light); set("supported", m.supported_side); set("referee", m.referee); set("weather", m.weather); set("temperature", m.temperature_c);
   set("ticket_price", m.ticket_price); set("ticket_currency", m.ticket_currency);
   set("home_manager", m.home_manager); set("away_manager", m.away_manager);
   set("so_home", m.shootout_home); set("so_away", m.shootout_away);
@@ -218,7 +305,7 @@ function openDialog(match) {
   syncSupportedLabels();
   // open the optional sections only when they hold something
   const filled = (...names) => names.some(n => String(form.elements[n].value).trim() !== "");
-  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity", "home_manager", "away_manager", "referee", "ticket_price", "weather", "temperature") || form.elements.extra_time.checked;
+  $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity", "home_manager", "away_manager", "referee", "ticket_price", "weather", "temperature", "light") || form.elements.extra_time.checked;
   $("#more-goals").open = !!$("#goal-rows").children.length;
   $("#more-subs").open = !!$("#sub-rows").children.length;
   $("#more-cards").open = !!$("#card-rows").children.length;
@@ -394,6 +481,7 @@ function readForm() {
       supported_side: f.supported === "home" || f.supported === "away" ? f.supported : null,
       referee: normName(f.referee) || null,
       weather: f.weather || null,
+      light: f.light || null,
       temperature_c: temperature,
       ticket_price: price,
       ticket_currency: currency,
@@ -628,6 +716,7 @@ function matchCard(m) {
     m.attendance != null && fmtNum(m.attendance) + " fans",
     m.supported_side && "supported " + (m.supported_side === "home" ? m.home_team : m.away_team), m.referee && "ref. " + m.referee,
     (m.weather || m.temperature_c != null) && [WEATHER_ICON[m.weather], m.temperature_c != null && m.temperature_c + "°C"].filter(Boolean).join(" "),
+    m.light && `${LIGHT_ICON[m.light]} ${m.light}`,
     m.ticket_price != null && `ticket ${fmtNum(m.ticket_price)} ${m.ticket_currency}`].filter(Boolean).map(escapeHtml).join(" · ");
   return `<article class="match-card"><div class="match-main"><strong>${escapeHtml(m.home_team)} <span style="color:#9aa5b2">vs</span> ${escapeHtml(m.away_team)}</strong><p>${where}</p><div class="match-meta">${meta}</div>${managersHtml(m)}${goalsHtml(m)}${cardsHtml(m)}${subsHtml(m)}${kicksHtml(m)}<div class="match-actions"><button type="button" class="text-btn sm" data-edit="${escapeHtml(m.id)}">Edit</button><button type="button" class="text-btn sm danger" data-delete="${escapeHtml(m.id)}">Delete</button></div></div>${score ? `<div class="match-score">${escapeHtml(score)}${m.shootout_home != null ? `<small>${escapeHtml(m.shootout_home + "–" + m.shootout_away)} on pens</small>` : ""}</div>` : ""}</article>`;
 }
@@ -703,7 +792,7 @@ function buildExport() {
         home_manager: m.home_manager, away_manager: m.away_manager,
         shootout: m.shootout_home == null ? null : { home: m.shootout_home, away: m.shootout_away },
         supported: m.supported_side ? (m.supported_side === "home" ? m.home_team : m.away_team) : null,
-        referee: m.referee, weather: m.weather, temperature_c: m.temperature_c,
+        referee: m.referee, weather: m.weather, temperature_c: m.temperature_c, light: m.light,
         ticket: m.ticket_price == null ? null : { price: Number(m.ticket_price), currency: m.ticket_currency },
         notes: m.notes,
         stadium: { name: st.name, city: st.city, country: st.country, capacity: st.capacity, lat: st.lat, lng: st.lng },
