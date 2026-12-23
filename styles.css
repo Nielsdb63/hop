@@ -134,3 +134,24 @@ label.check input{width:auto;padding:0;margin:0;accent-color:#527a56}
 .heading-actions{display:flex;gap:10px;align-items:center}
 .backfill-status{margin:-8px 0 14px;min-height:0}
 .backfill-status:empty{display:none}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips:empty{display:none}
+#other-leg[hidden]{display:none}
+
+/* ---- Team logos ---- */
+.team-logo{width:16px;height:16px;object-fit:contain;vertical-align:-3px;margin:0 3px}
+.logo-list{margin-top:16px;font-size:13px}
+.logo-list summary{cursor:pointer;font:800 15px Manrope}
+.logo-list ul{list-style:none;margin:10px 0 0;padding:0}
+.logo-list li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #f0f3f5}
+.logo-list li span{flex:1}
+
+/* ---- List paging and graphs ---- */
+.list-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.list-pager{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:10px;font-size:12px}
+.list-pager button:disabled{opacity:.35;cursor:default}
+.bar{display:flex;height:8px;margin-top:5px;border-radius:4px;overflow:hidden;background:#eef1f4}
+.bar i{display:block;background:#2f8f5b;min-width:0}
+.bar i.part1{background:#d9a441}
+.bar i.part1:last-child,.bar i.part2{background:#c8553d}

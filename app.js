@@ -1,4 +1,4 @@
-(window.HOP_FILES = window.HOP_FILES || {})["app.js"] = "14"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["app.js"] = "18"; // build stamp: the page warns if files are out of sync
 /* Hop — app shell, login, forms and rendering.
  * Data lives in Supabase (db.js); the map lives in map.js; fun facts in facts.js.
  * Nothing is stored in the browser except the login session. */
@@ -122,9 +122,36 @@ function fillPlayerList() {
 // Typing a competition you've logged before fills in the tier you gave it last time.
 form.elements.competition.addEventListener("change", () => {
   if (form.elements.tier.value) return;
-  const prev = state.matches.filter(x => x.tier != null && x.competition && keyOf(x.competition) === keyOf(form.elements.competition.value))
+  const prev = state.matches.filter(x => (x.tier != null || x.cup) && x.competition && keyOf(x.competition) === keyOf(form.elements.competition.value))
     .sort((a, b) => b.match_date.localeCompare(a.match_date))[0];
-  if (prev) form.elements.tier.value = prev.tier;
+  if (prev) form.elements.tier.value = prev.cup || prev.tier;
+});
+
+// The other leg is shown the way it was played: today's away team was at home then.
+function syncOtherLeg() {
+  const leg = form.elements.leg.value;
+  $("#other-leg").hidden = !leg;
+  $("#other-leg-title").textContent = `Score of the ${leg === "1" ? "2nd" : "1st"} leg`;
+  for (const [field, team] of [["other_away", normName(form.elements.away.value) || "Away team"], ["other_home", normName(form.elements.home.value) || "Home team"]]) {
+    form.elements[field].placeholder = team;
+    form.elements[field].setAttribute("aria-label", team + " goals in the other leg");
+  }
+}
+["home", "away", "leg"].forEach(n => form.elements[n].addEventListener("input", syncOtherLeg));
+
+// Tap an earlier companion to add them.
+const splitNames = text => [...new Map(String(text || "").split(",").map(normName).filter(Boolean).map(n => [keyOf(n), n])).values()];
+function syncCompanionChips() {
+  const chosen = new Set(splitNames(form.elements.companions.value).map(keyOf));
+  const known = splitNames(state.matches.flatMap(m => m.companions || []).join(",")).filter(n => !chosen.has(keyOf(n))).sort();
+  $("#companion-chips").innerHTML = known.map(n => `<button type="button" class="secondary-btn sm" data-companion="${escapeHtml(n)}">＋ ${escapeHtml(n)}</button>`).join("");
+}
+form.elements.companions.addEventListener("input", syncCompanionChips);
+$("#companion-chips").addEventListener("click", e => {
+  const b = e.target.closest("[data-companion]");
+  if (!b) return;
+  form.elements.companions.value = [...splitNames(form.elements.companions.value), b.dataset.companion].join(", ");
+  syncCompanionChips();
 });
 
 // The "I supported" options show the real team names.
@@ -268,10 +295,12 @@ function populateForm(m) {
   const set = (name, v) => { form.elements[name].value = v ?? ""; };
   set("home", m.home_team); set("away", m.away_team);
   set("stadium", s.name); set("city", s.city); set("country", s.country); set("capacity", s.capacity);
-  set("competition", m.competition); set("tier", m.tier); set("date", m.match_date); set("gender", m.gender === "women" ? "women" : "men");
+  set("competition", m.competition); set("tier", m.cup || m.tier); set("date", m.match_date); set("gender", m.gender === "women" ? "women" : "men");
   set("home_score", m.home_score); set("away_score", m.away_score);
   set("kickoff", timeText(m.kickoff_time)); set("leg", m.leg); set("attendance", m.attendance);
   set("notes", m.notes);
+  set("companions", (m.companions || []).join(", "));
+  set("other_home", m.other_leg_home); set("other_away", m.other_leg_away);
   set("light", m.light); set("supported", m.supported_side); set("referee", m.referee); set("weather", m.weather); set("temperature", m.temperature_c);
   set("ticket_price", m.ticket_price); set("ticket_currency", m.ticket_currency);
   set("home_manager", m.home_manager); set("away_manager", m.away_manager);
@@ -303,6 +332,8 @@ function openDialog(match) {
   $("#weather-status").textContent = "";
   if (match) populateForm(match); else form.elements.ticket_currency.value = lastCurrency();
   syncSupportedLabels();
+  syncOtherLeg();
+  syncCompanionChips();
   // open the optional sections only when they hold something
   const filled = (...names) => names.some(n => String(form.elements[n].value).trim() !== "");
   $("#more-details").open = filled("kickoff", "leg", "attendance", "capacity", "home_manager", "away_manager", "referee", "ticket_price", "weather", "temperature", "light") || form.elements.extra_time.checked;
@@ -412,8 +443,15 @@ function readForm() {
   const soHome = int(f.so_home, 0, 30), soAway = int(f.so_away, 0, 30);
   if (Number.isNaN(soHome) || Number.isNaN(soAway)) return { error: "Shoot-out scores must be whole numbers." };
   if ((soHome === null) !== (soAway === null)) return { error: "Enter both shoot-out scores, or leave both empty." };
+  // the other leg only counts when this match is part of a two-legged tie
+  const otherHome = f.leg ? int(f.other_home, 0, 99) : null, otherAway = f.leg ? int(f.other_away, 0, 99) : null;
+  if (Number.isNaN(otherHome) || Number.isNaN(otherAway)) return { error: "The other leg’s score must be whole numbers." };
+  if ((otherHome === null) !== (otherAway === null)) return { error: "Enter both scores of the other leg, or leave both empty." };
   if (soHome !== null) {
-    if (hs === null || hs !== as) return { error: "A shoot-out follows a level match score. Check the score above (after extra time, without the shoot-out)." };
+    const onAggregate = f.leg === "2" && otherHome !== null;
+    if (hs === null || (onAggregate ? hs + otherHome !== as + otherAway : hs !== as)) return { error: onAggregate
+      ? "A shoot-out follows a level aggregate score. Check both legs."
+      : "A shoot-out follows a level match score. Check the score above (after extra time, without the shoot-out)." };
     if (soHome === soAway) return { error: "A shoot-out can’t end level." };
   }
   const kicks = [];
@@ -473,7 +511,11 @@ function readForm() {
       leg: f.leg ? Number(f.leg) : null,
       home_manager: normName(f.home_manager) || null,
       away_manager: normName(f.away_manager) || null,
-      tier: f.tier ? Number(f.tier) : null,
+      tier: Number(f.tier) || null,
+      cup: f.tier === "national" || f.tier === "european" ? f.tier : null,
+      companions: splitNames(f.companions),
+      other_leg_home: otherHome,
+      other_leg_away: otherAway,
       gender: f.gender === "women" ? "women" : "men",
       extra_time: form.elements.extra_time.checked,
       shootout_home: soHome,
@@ -708,12 +750,20 @@ function managersHtml(m) {
   return `<div class="goal-line">🧥 Managers <b>${escapeHtml(m.home_manager || "?")}</b> v <b>${escapeHtml(m.away_manager || "?")}</b></div>`;
 }
 
+// e.g. "1st leg: Away 2–1 Home · 3–3 on aggregate"
+function otherLegText(m) {
+  if (m.other_leg_home == null) return "";
+  const agg = m.home_score == null ? "" : ` · ${m.home_score + m.other_leg_home}–${m.away_score + m.other_leg_away} on aggregate${m.leg === 1 ? " after both legs" : ""}`;
+  return `${m.leg === 1 ? "2nd" : "1st"} leg: ${m.away_team} ${m.other_leg_away}–${m.other_leg_home} ${m.home_team}${agg}`;
+}
+
 function matchCard(m) {
   const s = stadiumById(m.stadium_id);
   const where = s ? escapeHtml(s.name) + (placeText(s) ? " · " + escapeHtml(placeText(s)) : "") : "";
   const score = scoreText(m);
-  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.gender === "women" && "women’s match", m.competition, m.tier && "tier " + m.tier, legText(m.leg), m.extra_time && "after extra time",
+  const meta = [fmtDate(m.match_date), timeText(m.kickoff_time) && "kick-off " + timeText(m.kickoff_time), m.gender === "women" && "women’s match", m.competition, m.tier && "tier " + m.tier, m.cup && m.cup + " cup", legText(m.leg), otherLegText(m), m.extra_time && "after extra time",
     m.attendance != null && fmtNum(m.attendance) + " fans",
+    (m.companions || []).length && "with " + m.companions.join(", "),
     m.supported_side && "supported " + (m.supported_side === "home" ? m.home_team : m.away_team), m.referee && "ref. " + m.referee,
     (m.weather || m.temperature_c != null) && [WEATHER_ICON[m.weather], m.temperature_c != null && m.temperature_c + "°C"].filter(Boolean).join(" "),
     m.light && `${LIGHT_ICON[m.light]} ${m.light}`,
@@ -788,7 +838,8 @@ function buildExport() {
       return {
         date: m.match_date, kickoff_time: timeText(m.kickoff_time) || null,
         home_team: m.home_team, away_team: m.away_team, home_score: m.home_score, away_score: m.away_score,
-        competition: m.competition, tier: m.tier, gender: m.gender, extra_time: !!m.extra_time, leg: m.leg, attendance: m.attendance,
+        competition: m.competition, tier: m.tier, cup: m.cup, companions: m.companions || [],
+        other_leg: m.other_leg_home == null ? null : { home_team_goals: m.other_leg_home, away_team_goals: m.other_leg_away }, gender: m.gender, extra_time: !!m.extra_time, leg: m.leg, attendance: m.attendance,
         home_manager: m.home_manager, away_manager: m.away_manager,
         shootout: m.shootout_home == null ? null : { home: m.shootout_home, away: m.shootout_away },
         supported: m.supported_side ? (m.supported_side === "home" ? m.home_team : m.away_team) : null,

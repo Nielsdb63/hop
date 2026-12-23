@@ -33,6 +33,11 @@ Upload **all** site files together: `index.html`, `styles.css`, `config.js`, `db
 (plus the `supabase/` folder when it changed). Each file carries a build stamp; if one is missing or older than the rest,
 the page shows a red banner naming it. After uploading, reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac).
 
+## Team logos
+Put PNG files (square, transparent background, about 64×64 px or larger) in a `logos/` folder next to `index.html`.
+The file name is the team name in lowercase without accents, with dashes: "FC København" → `fc-kobenhavn.png`.
+The bottom of the Fun facts page lists the name each of your teams needs. No database changes are needed.
+
 ## Exporting your data
 The **Download my data** link (sidebar, and the page footer on phones) saves everything as one readable JSON file:
 matches with stadium, goals, cards, substitutions, shoot-out kicks, line-ups and managers, plus the wishlist.

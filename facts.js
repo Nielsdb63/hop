@@ -1,15 +1,22 @@
-(window.HOP_FILES = window.HOP_FILES || {})["facts.js"] = "14"; // build stamp: the page warns if files are out of sync
+(window.HOP_FILES = window.HOP_FILES || {})["facts.js"] = "18"; // build stamp: the page warns if files are out of sync
 /* Hop — fun facts. Pure calculations over `state` (see app.js); only shows what the data supports.
  * Loaded before app.js; everything here runs at call time. */
 
 const fmtInt = n => Number(n).toLocaleString("en-GB");
 const fmtMoney = n => Number(n).toLocaleString("en-GB", { maximumFractionDigits: 2 });
-const topN = (rows, n) => rows.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, n);
+const ranked = rows => rows.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
 const plural = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
 const vs = m => `${m.home_team} v ${m.away_team}`;
 const minuteLabel = e => e.minute == null ? "" : `${e.minute}${e.stoppage ? "+" + e.stoppage : ""}'`;
 const WEATHER_LABEL = { clear: "Clear", cloudy: "Cloudy", fog: "Fog", rain: "Rain", snow: "Snow", storm: "Thunderstorm" };
 const CARD_WORD = { yellow: "yellow", yellow_red: "second yellow", red: "red" };
+
+/* ---------- team logos ----------
+ * A logo is just a PNG in the logos/ folder, named after the team: "FC København" -> logos/fc-kobenhavn.png.
+ * No database changes; a team without a file simply shows no logo. */
+const logoFile = team => keyOf(team).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") + ".png";
+const logoImg = team => `<img class="team-logo" src="logos/${encodeURIComponent(logoFile(team))}" alt="${escapeHtml(team)}" title="${escapeHtml(team)}" onerror="this.remove()">`;
+const logos = teams => (teams || []).map(logoImg).join("");
 
 /* ---------- match clock ----------
  * Elapsed match time including stoppage time. Stoppage time is not recorded, so it is inferred:
@@ -82,6 +89,24 @@ function computeFacts() {
   };
   const scoreLine = m => `${m.home_score}–${m.away_score}`;
 
+  // The team a player played for in a match. A goal's side is the team it counts for, so flip own goals.
+  const sideTeam = (m, side) => m && side ? [side === "home" ? m.home_team : m.away_team] : [];
+  const ownSide = g => g.kind === "own_goal" ? (g.side === "home" ? "away" : "home") : g.side;
+  const eventTeam = e => sideTeam(matchById.get(e.match_id), ownSide(e));
+  // every team you saw a player turn out for, oldest first
+  const teamsSeen = new Map();
+  [...appearances, ...goals.map(g => ({ ...g, side: ownSide(g) })), ...state.cards, ...state.shootoutKicks,
+    ...state.substitutions.flatMap(x => [{ ...x, player_id: x.player_on_id }, { ...x, player_id: x.player_off_id }])]
+    .map(e => ({ e, m: matchById.get(e.match_id) })).filter(x => x.m)
+    .sort((a, b) => a.m.match_date.localeCompare(b.m.match_date))
+    .forEach(({ e, m }) => {
+      const k = keyOfPlayer(e.player_id), team = sideTeam(m, e.side)[0];
+      if (!team) return;
+      if (!teamsSeen.has(k)) teamsSeen.set(k, new Map());
+      teamsSeen.get(k).set(keyOf(team), team);
+    });
+  const teamsOf = id => [...(teamsSeen.get(keyOfPlayer(id)) || new Map()).values()];
+
   /* ---- scores ---- */
   const scored = matches.filter(m => m.home_score != null && m.away_score != null);
   if (scored.length) {
@@ -102,10 +127,10 @@ function computeFacts() {
     const hp = 3 * hw + dr, ap = 3 * aw + dr;
     card("Home v away", `${hp}–${ap}`, "points: home sides first, 3 for a win, 1 for a draw");
     addList("Home v away", [
-      { label: "Points", sub: "3 for a win, 1 each for a draw", value: `${hp} – ${ap}` },
-      { label: "Wins", value: `${hw} – ${aw}` },
-      { label: "Draws", sub: "also when decided on penalties", value: String(dr) },
-      { label: "Goals", value: `${fmtInt(hg)} – ${fmtInt(ag)}` }
+      { label: "Points", sub: "3 for a win, 1 each for a draw", value: `${hp} – ${ap}`, split: [hp, ap] },
+      { label: "Wins", value: `${hw} – ${aw}`, split: [hw, aw] },
+      { label: "Draws", sub: "also when decided on penalties", value: String(dr), x: dr },
+      { label: "Goals", value: `${fmtInt(hg)} – ${fmtInt(ag)}`, split: [hg, ag] }
     ], "Home sides first, then away sides.", true);
   }
 
@@ -127,9 +152,9 @@ function computeFacts() {
     const lateWins = wins.filter(w => w.g.minute != null && w.g.minute >= 80 && w.g.minute <= 90);
     if (lateWins.length) card("Late winners", fmtInt(lateWins.length), "match-winning goals from the 80th minute on");
     if (bySub.length) card("Winners off the bench", fmtInt(bySub.length), "match-winning goals by a substitute");
-    addList("Winning goals", wins.sort((a, b) => (timeOf(b.g) ?? -1) - (timeOf(a.g) ?? -1)).slice(0, 8).map(w => {
+    addList("Winning goals", wins.sort((a, b) => (timeOf(b.g) ?? -1) - (timeOf(a.g) ?? -1)).map(w => {
       const o = onFor(w.g), sub = o && o.T != null && timeOf(w.g) >= o.T ? ` · came on in the ${minuteLabel(o.s)}` : "";
-      return { label: `${w.g.kind === "own_goal" ? "Own goal, " : ""}${nameOf(w.g.player_id)} ${minuteLabel(w.g)}${w.g.kind === "penalty" ? " (pen)" : ""}`, sub: `${vs(w.m)}${sub}`, value: scoreLine(w.m) };
+      return { label: `${w.g.kind === "own_goal" ? "Own goal, " : ""}${nameOf(w.g.player_id)} ${minuteLabel(w.g)}${w.g.kind === "penalty" ? " (pen)" : ""}`, sub: `${vs(w.m)}${sub}`, value: scoreLine(w.m), x: timeOf(w.g), teams: eventTeam(w.g) };
     }), "The goal that put the eventual winner out of reach, latest first. Draws and shoot-outs have none.");
   }
 
@@ -148,9 +173,9 @@ function computeFacts() {
     });
   });
   if (lateEq) card("Late equalisers", fmtInt(lateEq), "goals from the 80th minute that levelled the score");
-  addList("Latest goals", regulation.slice().sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)).slice(0, 5).map(g => {
+  addList("Latest goals", regulation.slice().sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)).map(g => {
     const m = matchById.get(g.match_id);
-    return { label: `${nameOf(g.player_id)}${g.kind === "penalty" ? " (pen)" : g.kind === "own_goal" ? " (og)" : ""}`, sub: m ? vs(m) : "", value: minuteLabel(g) };
+    return { label: `${nameOf(g.player_id)}${g.kind === "penalty" ? " (pen)" : g.kind === "own_goal" ? " (og)" : ""}`, sub: m ? vs(m) : "", value: minuteLabel(g), x: timeOf(g), teams: eventTeam(g) };
   }), "In normal time, stoppage time included.");
 
   /* ---- crowds, stadiums ---- */
@@ -160,26 +185,26 @@ function computeFacts() {
     card("Fans in the stands", fmtInt(withCrowd.reduce((n, m) => n + m.attendance, 0)), `total attendance across ${plural(withCrowd.length, "match", "matches")}`);
     card("Biggest crowd", fmtInt(big.attendance), vs(big));
     card("Average crowd", fmtInt(Math.round(withCrowd.reduce((n, m) => n + m.attendance, 0) / withCrowd.length)), `over ${plural(withCrowd.length, "match", "matches")}`);
-    addList("Biggest crowds", withCrowd.map(m => ({ label: vs(m), sub: (stadiumById(m.stadium_id) || {}).name || "", n: m.attendance, value: fmtInt(m.attendance) })).sort((a, b) => b.n - a.n).slice(0, 5));
+    addList("Biggest crowds", withCrowd.map(m => ({ label: vs(m), sub: (stadiumById(m.stadium_id) || {}).name || "", n: m.attendance, value: fmtInt(m.attendance) })).sort((a, b) => b.n - a.n));
     addList("Fullest stadiums", withCrowd.flatMap(m => {
       const s = stadiumById(m.stadium_id);
       return s && s.capacity ? [{ label: vs(m), sub: s.name, n: m.attendance / s.capacity, value: Math.round(100 * m.attendance / s.capacity) + "%" }] : [];
-    }).sort((a, b) => b.n - a.n).slice(0, 5));
+    }).sort((a, b) => b.n - a.n));
   }
   const visitedIds = new Set(matches.map(m => m.stadium_id));
   const visited = state.stadiums.filter(s => visitedIds.has(s.id));
   const withCap = visited.filter(s => s.capacity);
   if (withCap.length) card("Combined stadium capacity", fmtInt(withCap.reduce((n, s) => n + s.capacity, 0)), `seats in ${plural(withCap.length, "stadium", "stadiums")} you’ve visited`);
-  addList("Biggest stadiums visited", withCap.map(s => ({ label: s.name, sub: placeText(s), n: s.capacity, value: fmtInt(s.capacity) })).sort((a, b) => b.n - a.n).slice(0, 5));
+  addList("Biggest stadiums visited", withCap.map(s => ({ label: s.name, sub: placeText(s), n: s.capacity, value: fmtInt(s.capacity) })).sort((a, b) => b.n - a.n));
   const perGround = new Map();
   matches.forEach(m => perGround.set(m.stadium_id, (perGround.get(m.stadium_id) || 0) + 1));
-  addList("Most visited grounds", topN([...perGround].flatMap(([id, n]) => { const s = stadiumById(id); return s ? [{ label: s.name, sub: placeText(s), n, value: plural(n, "visit", "visits") }] : []; }), 5).filter(r => r.n > 1));
+  addList("Most visited grounds", ranked([...perGround].flatMap(([id, n]) => { const s = stadiumById(id); return s ? [{ label: s.name, sub: placeText(s), n, value: plural(n, "visit", "visits") }] : []; })));
 
   /* ---- goals & players ---- */
   const real = goals.filter(g => g.kind !== "own_goal");
   const scorers = new Map();
   real.forEach(g => scorers.set(keyOfPlayer(g.player_id), { id: g.player_id, n: ((scorers.get(keyOfPlayer(g.player_id)) || {}).n || 0) + 1 }));
-  addList("Top scorers you’ve seen", topN([...scorers.values()].map(v => ({ label: nameOf(v.id), n: v.n, value: plural(v.n, "goal", "goals") })), 10));
+  addList("Top scorers you’ve seen", ranked([...scorers.values()].map(v => ({ label: nameOf(v.id), teams: teamsOf(v.id), n: v.n, value: plural(v.n, "goal", "goals") }))));
   if (goals.length) {
     const pens = goals.filter(g => g.kind === "penalty").length, ogs = goals.filter(g => g.kind === "own_goal").length;
     if (pens) card("Penalties scored", fmtInt(pens), "In matches, shoot-outs not counted");
@@ -187,7 +212,7 @@ function computeFacts() {
   }
   const seenCount = new Map();
   appearances.forEach(a => seenCount.set(keyOfPlayer(a.player_id), { id: a.player_id, n: ((seenCount.get(keyOfPlayer(a.player_id)) || {}).n || 0) + 1 }));
-  addList("Players you’ve seen most", topN([...seenCount.values()].map(v => ({ label: nameOf(v.id), n: v.n, value: plural(v.n, "match", "matches") })), 10).filter(r => r.n > 1 || seenCount.size <= 10));
+  addList("Players you’ve seen most", ranked([...seenCount.values()].map(v => ({ label: nameOf(v.id), teams: teamsOf(v.id), n: v.n, value: plural(v.n, "match", "matches") }))));
   if (seenCount.size) card("Different players seen", fmtInt(seenCount.size), "Across your line-ups");
 
   /* ---- players seen for different teams ---- */
@@ -212,9 +237,9 @@ function computeFacts() {
       if (distinct > 1) movers.push({ id: v.id, journey, distinct });
     });
     card("Players seen for different teams", fmtInt(movers.length), `of ${plural(trail.size, "player", "players")} you’ve seen${movers.length ? "" : " so far"}`);
-    addList("Players seen for different teams", topN(movers.map(v => ({
+    addList("Players seen for different teams", ranked(movers.map(v => ({
       label: nameOf(v.id), n: v.distinct, value: plural(v.distinct, "team", "teams"),
-      sub: v.journey.map(j => `${j.team} (${ym(j.from)}${ym(j.to) !== ym(j.from) ? " – " + ym(j.to) : ""})`).join(" → ")
+      sub: " ", subHtml: v.journey.map(j => `${logos([j.team])}${escapeHtml(`${j.team} (${ym(j.from)}${ym(j.to) !== ym(j.from) ? " – " + ym(j.to) : ""})`)}`).join(" → ")
     })), 10), "Players and teams are matched by name, so keep names spelled the same. Two different players with the same name count as one.");
   }
 
@@ -232,7 +257,7 @@ function computeFacts() {
       });
     });
     card("Minutes of football", fmtInt(length), `≈ ${(length / 60).toFixed(1)} hours in ${plural(matches.length, "match", "matches")}`);
-    addList("Most minutes you’ve watched", [...watched.values()].map(w => ({ label: nameOf(w.id), sub: `${w.team} · ${plural(w.matches, "match", "matches")}`, n: w.min, value: `${fmtInt(w.min)} min` })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, 10),
+    addList("Most minutes you’ve watched", [...watched.values()].map(w => ({ label: nameOf(w.id), teams: teamsOf(w.id), sub: `${w.team} · ${plural(w.matches, "match", "matches")}`, n: w.min, value: `${fmtInt(w.min)} min` })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)),
       "Assumes 90 minutes (120 with extra time) plus stoppage time inferred from goals, cards and substitutions logged at 45+ or 90+ (largest +x, plus one minute). Starters are listed players who never came on. A red card ends a player’s match." + (skipped ? ` ${plural(skipped, "substitution", "substitutions")} without a minute left out.` : ""));
   }
 
@@ -248,24 +273,24 @@ function computeFacts() {
     if (timed.length) card("Late cards", `${Math.round(100 * lateCards / timed.length)}%`, `of cards came after the 75th minute (${lateCards} of ${timed.length})`);
     const half1 = timed.filter(c => c.minute <= 45).length, half2 = timed.filter(c => c.minute > 45 && c.minute <= 90).length, extra = timed.filter(c => c.minute > 90).length;
     addList("Cards by period", [
-      { label: "First half", value: `${half1} (${Math.round(100 * half1 / timed.length)}%)` },
-      { label: "Second half", value: `${half2} (${Math.round(100 * half2 / timed.length)}%)` },
-      ...(extra ? [{ label: "Extra time", value: `${extra} (${Math.round(100 * extra / timed.length)}%)` }] : [])
+      { label: "First half", x: half1, value: `${half1} (${Math.round(100 * half1 / timed.length)}%)` },
+      { label: "Second half", x: half2, value: `${half2} (${Math.round(100 * half2 / timed.length)}%)` },
+      ...(extra ? [{ label: "Extra time", x: extra, value: `${extra} (${Math.round(100 * extra / timed.length)}%)` }] : [])
     ].filter(() => timed.length), "Including stoppage time.", true);
     const perPlayer = kinds => {
       const t = new Map();
       shown.filter(c => kinds.includes(c.kind)).forEach(c => { const k = keyOfPlayer(c.player_id); t.set(k, { id: c.player_id, n: ((t.get(k) || {}).n || 0) + 1 }); });
-      return [...t.values()].map(v => ({ label: nameOf(v.id), n: v.n }));
+      return [...t.values()].map(v => ({ label: nameOf(v.id), teams: teamsOf(v.id), n: v.n }));
     };
-    addList("Most booked players", topN(perPlayer(["yellow", "yellow_red"]).map(r => ({ ...r, value: plural(r.n, "yellow", "yellows") })), 5));
-    addList("Players you saw sent off", topN(perPlayer(["yellow_red", "red"]).map(r => ({ ...r, value: plural(r.n, "red card", "red cards") })), 5));
+    addList("Most booked players", ranked(perPlayer(["yellow", "yellow_red"]).map(r => ({ ...r, value: plural(r.n, "yellow", "yellows") }))));
+    addList("Players you saw sent off", ranked(perPlayer(["yellow_red", "red"]).map(r => ({ ...r, value: plural(r.n, "red card", "red cards") }))));
     const perTeam = new Map();
     shown.forEach(c => {
       const m = matchById.get(c.match_id); if (!m) return;
       const t = teamOf(m, c.side), v = perTeam.get(t.key) || { label: t.label, n: 0, red: 0 };
       v.n++; if (c.kind !== "yellow") v.red++; perTeam.set(t.key, v);
     });
-    addList("Most booked teams", topN([...perTeam.values()].map(v => ({ label: v.label, n: v.n, sub: v.red ? `${v.red} sent off` : "", value: plural(v.n, "card", "cards") })), 5));
+    addList("Most booked teams", ranked([...perTeam.values()].map(v => ({ label: v.label, n: v.n, sub: v.red ? `${v.red} sent off` : "", value: plural(v.n, "card", "cards") }))));
     const perMatch = new Map();
     shown.forEach(c => perMatch.set(c.match_id, (perMatch.get(c.match_id) || 0) + 1));
     const [mostId, mostN] = [...perMatch].reduce((a, b) => (b[1] > a[1] ? b : a));
@@ -275,8 +300,8 @@ function computeFacts() {
       const quick = timed.reduce((a, c) => (c.minute < a.minute || (c.minute === a.minute && (c.stoppage || 0) < (a.stoppage || 0)) ? c : a));
       const slow = timed.reduce((a, c) => ((timeOf(c) ?? 0) > (timeOf(a) ?? 0) ? c : a));
       const qm = matchById.get(quick.match_id), sm = matchById.get(slow.match_id);
-      if (qm) notable({ label: "Fastest card", value: minuteLabel(quick), sub: `${nameOf(quick.player_id)} · ${vs(qm)}` });
-      if (sm) notable({ label: "Latest card", value: minuteLabel(slow), sub: `${nameOf(slow.player_id)} · ${vs(sm)}` });
+      if (qm) notable({ label: "Fastest card", value: minuteLabel(quick), sub: `${nameOf(quick.player_id)} · ${vs(qm)}`, subHtml: `${logos(sideTeam(qm, quick.side))}${escapeHtml(nameOf(quick.player_id))} · ${escapeHtml(vs(qm))}` });
+      if (sm) notable({ label: "Latest card", value: minuteLabel(slow), sub: `${nameOf(slow.player_id)} · ${vs(sm)}`, subHtml: `${logos(sideTeam(sm, slow.side))}${escapeHtml(nameOf(slow.player_id))} · ${escapeHtml(vs(sm))}` });
     }
   }
 
@@ -293,9 +318,9 @@ function computeFacts() {
     });
     if (supers.length) {
       card("Goals by substitutes", fmtInt(supers.length), `${Math.round(100 * supers.length / goals.length)}% of your goals`);
-      addList("Super subs: goals off the bench", supers.sort((a, b) => a.gap - b.gap).slice(0, 5).map(x => {
+      addList("Super subs: goals off the bench", supers.sort((a, b) => a.gap - b.gap).map(x => {
         const m = matchById.get(x.g.match_id);
-        return { label: `${nameOf(x.g.player_id)} ${minuteLabel(x.g)}`, sub: `came on in the ${minuteLabel(x.o.s)} · ${m ? vs(m) : ""}`, value: x.gap === 0 ? "at once" : `${x.gap} min later` };
+        return { label: `${nameOf(x.g.player_id)} ${minuteLabel(x.g)}`, sub: `came on in the ${minuteLabel(x.o.s)} · ${m ? vs(m) : ""}`, value: x.gap === 0 ? "at once" : `${x.gap} min later`, x: x.gap, teams: eventTeam(x.g) };
       }), "Quickest impact first.");
     }
 
@@ -307,9 +332,9 @@ function computeFacts() {
     if (dumbs.length) {
       const reds = dumbs.filter(x => x.c.kind !== "yellow").length;
       card("Booked off the bench", fmtInt(dumbs.length), reds ? `substitutes who got a card · ${reds} sent off` : "substitutes who got a card");
-      addList("Dumb subs: carded after coming on", dumbs.sort((a, b) => a.gap - b.gap).slice(0, 5).map(x => {
+      addList("Dumb subs: carded after coming on", dumbs.sort((a, b) => a.gap - b.gap).map(x => {
         const m = matchById.get(x.c.match_id);
-        return { label: `${nameOf(x.c.player_id)} (${CARD_WORD[x.c.kind]} ${minuteLabel(x.c)})`, sub: `came on in the ${minuteLabel(x.o.s)} · ${m ? vs(m) : ""}`, value: x.gap === 0 ? "at once" : `${x.gap} min later` };
+        return { label: `${nameOf(x.c.player_id)} (${CARD_WORD[x.c.kind]} ${minuteLabel(x.c)})`, sub: `came on in the ${minuteLabel(x.o.s)} · ${m ? vs(m) : ""}`, value: x.gap === 0 ? "at once" : `${x.gap} min later`, x: x.gap, teams: sideTeam(m, x.c.side) };
       }), "Shortest time after coming on first.");
     }
   }
@@ -324,7 +349,7 @@ function computeFacts() {
     const tally = scoredKicks => {
       const t = new Map();
       kicks.filter(k => scoredKicks ? k.result === "scored" : k.result !== "scored").forEach(k => { const key = keyOfPlayer(k.player_id); t.set(key, { id: k.player_id, n: ((t.get(key) || {}).n || 0) + 1 }); });
-      return topN([...t.values()].map(v => ({ label: nameOf(v.id), n: v.n, value: plural(v.n, "kick", "kicks") })), 5);
+      return ranked([...t.values()].map(v => ({ label: nameOf(v.id), teams: teamsOf(v.id), n: v.n, value: plural(v.n, "kick", "kicks") })));
     };
     addList("Shoot-out heroes (scored)", tally(true));
     addList("Shoot-out misses (saved or missed)", tally(false));
@@ -360,15 +385,15 @@ function computeFacts() {
     const so = sup.filter(x => x.pens !== null);
     addList("Your team’s record", [
       { label: "Matches supported", value: String(sup.length) },
-      { label: "Won – drawn – lost", value: `${all.w} – ${all.d} – ${all.l}` },
-      { label: "Goals for – against", value: `${sup.reduce((n, x) => n + x.gf, 0)} – ${sup.reduce((n, x) => n + x.ga, 0)}` },
-      { label: "At home (W-D-L)", value: `${home.w}-${home.d}-${home.l}` },
-      { label: "Away (W-D-L)", value: `${away.w}-${away.d}-${away.l}` },
+      { label: "Won – drawn – lost", value: `${all.w} – ${all.d} – ${all.l}`, split: [all.w, all.d, all.l] },
+      { label: "Goals for – against", value: `${sup.reduce((n, x) => n + x.gf, 0)} – ${sup.reduce((n, x) => n + x.ga, 0)}`, split: [sup.reduce((n, x) => n + x.gf, 0), sup.reduce((n, x) => n + x.ga, 0)] },
+      { label: "At home (W-D-L)", value: `${home.w}-${home.d}-${home.l}`, split: [home.w, home.d, home.l] },
+      { label: "Away (W-D-L)", value: `${away.w}-${away.d}-${away.l}`, split: [away.w, away.d, away.l] },
       ...(so.length ? [{ label: "Shoot-outs (won – lost)", value: `${so.filter(x => x.pens).length} – ${so.filter(x => !x.pens).length}` }] : [])
     ], "Only matches where you picked a side.", true);
     const byTeam = new Map();
     sup.forEach(x => { const v = byTeam.get(x.team.key) || { label: x.team.label, list: [] }; v.list.push(x); byTeam.set(x.team.key, v); });
-    addList("Teams you’ve supported", topN([...byTeam.values()].map(v => { const r = rec(v.list); return { label: v.label, n: v.list.length, sub: `${v.list.reduce((n, x) => n + x.gf, 0)}–${v.list.reduce((n, x) => n + x.ga, 0)} in goals`, value: `${r.w}W ${r.d}D ${r.l}L` }; }), 8));
+    addList("Teams you’ve supported", ranked([...byTeam.values()].map(v => { const r = rec(v.list); return { label: v.label, n: v.list.length, sub: `${v.list.reduce((n, x) => n + x.gf, 0)}–${v.list.reduce((n, x) => n + x.ga, 0)} in goals`, value: `${r.w}W ${r.d}D ${r.l}L` }; })));
     const bw = sup.filter(x => x.res === "W").sort((a, b) => (b.gf - b.ga) - (a.gf - a.ga))[0], bl = sup.filter(x => x.res === "L").sort((a, b) => (a.gf - a.ga) - (b.gf - b.ga))[0];
     if (bw) notable({ label: "Your team’s biggest win", value: `${bw.gf}–${bw.ga}`, sub: `${bw.team.label} · ${vs(bw.m)}` });
     if (bl) notable({ label: "Your team’s heaviest defeat", value: `${bl.gf}–${bl.ga}`, sub: `${bl.team.label} · ${vs(bl.m)}` });
@@ -385,8 +410,8 @@ function computeFacts() {
   });
   if (refs.size) {
     card("Different referees", fmtInt(refs.size), `in ${plural([...refs.values()].reduce((n, r) => n + r.n, 0), "match", "matches")} with a referee logged`);
-    addList("Referees you’ve seen most", topN([...refs.values()].map(r => ({ label: r.name, n: r.n, sub: `${(r.cards / r.n).toFixed(1)} cards per match${r.pens ? ` · ${plural(r.pens, "penalty", "penalties")}` : ""}`, value: plural(r.n, "match", "matches") })), 5).filter(r => r.n > 1 || refs.size <= 5));
-    if (refs.size > 1) addList("Strictest referees (cards per match)", [...refs.values()].map(r => ({ label: r.name, n: r.cards / r.n, sub: plural(r.n, "match", "matches"), value: (r.cards / r.n).toFixed(1) })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, 5));
+    addList("Referees you’ve seen most", ranked([...refs.values()].map(r => ({ label: r.name, n: r.n, sub: `${(r.cards / r.n).toFixed(1)} cards per match${r.pens ? ` · ${plural(r.pens, "penalty", "penalties")}` : ""}`, value: plural(r.n, "match", "matches") }))));
+    if (refs.size > 1) addList("Strictest referees (cards per match)", [...refs.values()].map(r => ({ label: r.name, n: r.cards / r.n, sub: plural(r.n, "match", "matches"), value: (r.cards / r.n).toFixed(1) })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)));
   }
 
   /* ---- tiers (1 = highest level of the competition) ---- */
@@ -401,7 +426,7 @@ function computeFacts() {
       byTier.set(m.tier, v);
     });
     addList("Matches by tier", [...byTier.values()].sort((a, b) => a.tier - b.tier).map(v => ({
-      label: `Tier ${v.tier}`,
+      label: `Tier ${v.tier}`, n: v.n,
       sub: [v.scored && `${(v.goals / v.scored).toFixed(1)} goals per match`, v.crowded && `average crowd ${fmtInt(Math.round(v.crowd / v.crowded))}`, state.cards.length && `${(v.cards / v.n).toFixed(1)} cards per match`].filter(Boolean).join(" · "),
       value: plural(v.n, "match", "matches")
     })), "1 = the highest level, as you set it on each match.", true);
@@ -410,6 +435,24 @@ function computeFacts() {
     const low = tiered.reduce((a, m) => (m.tier > a.tier ? m : a));
     if (low.tier > 1) card("Lowest tier seen", `Tier ${low.tier}`, `${vs(low)}${low.competition ? " · " + low.competition : ""}`);
   }
+
+  /* ---- cups ---- */
+  const cupRows = [["national", "National cup"], ["european", "European cup"]].flatMap(([kind, label]) => {
+    const ms = matches.filter(m => m.cup === kind);
+    if (!ms.length) return [];
+    card(`${label} matches`, fmtInt(ms.length), `${Math.round(100 * ms.length / matches.length)}% of your matches`);
+    const sc = ms.filter(m => m.home_score != null && m.away_score != null), cr = ms.filter(m => m.attendance != null);
+    return [{ label, n: ms.length, value: plural(ms.length, "match", "matches"), sub: [sc.length && `${(sc.reduce((n, m) => n + m.home_score + m.away_score, 0) / sc.length).toFixed(1)} goals per match`, cr.length && `average crowd ${fmtInt(Math.round(cr.reduce((n, m) => n + m.attendance, 0) / cr.length))}`].filter(Boolean).join(" · ") }];
+  });
+  addList("Cup matches", cupRows, "", true);
+
+  /* ---- company ---- */
+  const company = new Map();
+  matches.forEach(m => (m.companions || []).forEach(name => {
+    const v = company.get(keyOf(name)) || { label: name, n: 0, grounds: new Set() };
+    v.n++; v.grounds.add(m.stadium_id); company.set(keyOf(name), v);
+  }));
+  addList("Who you go with", ranked([...company.values()].map(v => ({ label: v.label, n: v.n, sub: plural(v.grounds.size, "stadium", "stadiums"), value: plural(v.n, "match", "matches") }))));
 
   /* ---- weather ---- */
   const temps = matches.filter(m => m.temperature_c != null);
@@ -432,7 +475,7 @@ function computeFacts() {
     addList("Daylight v dark", Object.entries(by).filter(([, l]) => l.length).map(([k, l]) => {
       const sc = l.filter(m => m.home_score != null && m.away_score != null), cr = l.filter(m => m.attendance != null);
       return {
-        label: name[k], value: plural(l.length, "match", "matches"),
+        label: name[k], n: l.length, value: plural(l.length, "match", "matches"),
         sub: [sc.length && `${avg(sc, m => m.home_score + m.away_score).toFixed(1)} goals per match`, state.cards.length && `${avg(l, m => cardsIn.get(m.id) || 0).toFixed(1)} cards per match`, cr.length && `average crowd ${fmtInt(Math.round(avg(cr, m => m.attendance)))}`].filter(Boolean).join(" · ")
       };
     }), "Dusk means the match started in daylight and ended in the dark.", true);
@@ -454,12 +497,12 @@ function computeFacts() {
     const k = keyOf(name), t = managers.get(k) || { label: name, n: 0 };
     t.n++; managers.set(k, t);
   }));
-  addList("Managers you’ve seen most", topN([...managers.values()].map(t => ({ label: t.label, n: t.n, value: plural(t.n, "match", "matches") })), 10).filter(r => r.n > 1 || managers.size <= 10));
+  addList("Managers you’ve seen most", ranked([...managers.values()].map(t => ({ label: t.label, n: t.n, value: plural(t.n, "match", "matches") }))));
 
   /* ---- teams & ties ---- */
   const teams = new Map();
   matches.forEach(m => ["home", "away"].forEach(side => { const t = teamOf(m, side), v = teams.get(t.key) || { label: t.label, n: 0 }; v.n++; teams.set(t.key, v); }));
-  addList("Teams you’ve seen most", topN([...teams.values()].map(t => ({ label: t.label, n: t.n, value: plural(t.n, "match", "matches") })), 10).filter(r => r.n > 1));
+  addList("Teams you’ve seen most", ranked([...teams.values()].map(t => ({ label: t.label, n: t.n, value: plural(t.n, "match", "matches") }))));
   const legs = matches.filter(m => m.leg).length;
   if (legs) card("Two-legged ties", fmtInt(legs), `${matches.filter(m => m.leg === 1).length} first legs · ${matches.filter(m => m.leg === 2).length} second legs`);
 
@@ -469,12 +512,59 @@ function computeFacts() {
 function renderFacts() {
   const { cards, lists } = computeFacts();
   const root = $("#facts-body");
+  shownLists = lists;
+  if (!root.dataset.wired) { root.dataset.wired = "1"; root.addEventListener("click", onListClick); }
   if (!cards.length && !lists.length) {
     root.innerHTML = '<div class="match-list empty-state">Log matches with a score, crowd, goals and players, and your fun facts will appear here.</div>';
     return;
   }
   const card = c => `<article class="stat-card"><span>${escapeHtml(c.label)}</span><strong>${escapeHtml(c.value)}</strong><small>${escapeHtml(c.sub || "")}</small></article>`;
-  const list = l => `<section class="rank-card${l.plain ? " plain" : ""}"><h3>${escapeHtml(l.title)}</h3><ol>${l.rows.map((r, i) =>
-    `<li>${l.plain ? "" : `<span class="rank-n">${i + 1}</span>`}<span class="rank-label">${escapeHtml(r.label)}${r.sub ? `<small>${escapeHtml(r.sub)}</small>` : ""}</span><b>${escapeHtml(r.value)}</b></li>`).join("")}</ol>${l.note ? `<p class="rank-note">${escapeHtml(l.note)}</p>` : ""}</section>`;
-  root.innerHTML = (cards.length ? `<div class="stats-grid">${cards.map(card).join("")}</div>` : "") + (lists.length ? `<div class="facts-lists">${lists.map(list).join("")}</div>` : "");
+  root.innerHTML = (cards.length ? `<div class="stats-grid">${cards.map(card).join("")}</div>` : "") + (lists.length ? `<div class="facts-lists">${lists.map(listHtml).join("")}</div>` : "") + logoChecklist();
+}
+
+/* ---------- the lists: pages, show all, graph ---------- */
+const PAGE = 10;
+let shownLists = [];
+const listView = new Map(); // title -> { page, all, chart }, kept while the page is open
+const viewOf = title => { if (!listView.has(title)) listView.set(title, { page: 0, all: false, chart: false }); return listView.get(title); };
+const rowNumber = r => r.x ?? r.n;
+const rowTotal = r => r.split ? r.split.reduce((a, b) => a + b, 0) : rowNumber(r);
+
+function listHtml(l, index) {
+  const v = viewOf(l.title), pages = Math.ceil(l.rows.length / PAGE);
+  v.page = Math.min(v.page, pages - 1);
+  const from = v.all ? 0 : v.page * PAGE, rows = v.all ? l.rows : l.rows.slice(from, from + PAGE);
+  const canChart = l.rows.length > 1 && l.rows.some(r => r.split || Number.isFinite(rowNumber(r)));
+  const chart = canChart && v.chart;
+  const max = Math.max(0, ...l.rows.filter(r => !r.split).map(rowNumber).filter(Number.isFinite));
+  const bar = r => {
+    if (r.split) { const t = rowTotal(r); return `<span class="bar">${r.split.map((n, i) => `<i class="part${i}" style="width:${t ? 100 * n / t : 0}%"></i>`).join("")}</span>`; }
+    return Number.isFinite(rowNumber(r)) ? `<span class="bar"><i style="width:${max ? 100 * rowNumber(r) / max : 0}%"></i></span>` : "";
+  };
+  const btn = (act, text, label, off) => `<button type="button" class="secondary-btn sm" data-list="${index}" data-act="${act}"${label ? ` aria-label="${label}"` : ""}${off ? " disabled" : ""}>${text}</button>`;
+  const items = rows.map((r, i) => `<li>${l.plain ? "" : `<span class="rank-n">${from + i + 1}</span>`}<span class="rank-label">${escapeHtml(r.label)}${logos(r.teams)}${r.sub && !chart ? `<small>${r.subHtml || escapeHtml(r.sub)}</small>` : ""}${chart ? bar(r) : ""}</span><b>${escapeHtml(r.value)}</b></li>`).join("");
+  const pager = pages > 1 ? `<div class="list-pager">${v.all ? "" : `${btn("prev", "‹", "Previous page", v.page === 0)}<span>${from + 1}–${from + rows.length} of ${l.rows.length}</span>${btn("next", "›", "Next page", v.page === pages - 1)}`}${btn("all", v.all ? "Show less" : "Show all")}</div>` : "";
+  return `<section class="rank-card${l.plain ? " plain" : ""}"><div class="list-head"><h3>${escapeHtml(l.title)}</h3>${canChart ? btn("chart", chart ? "List" : "Graph") : ""}</div><ol>${items}</ol>${pager}${l.note ? `<p class="rank-note">${escapeHtml(l.note)}</p>` : ""}</section>`;
+}
+
+// Redraw only the list that was clicked.
+function onListClick(e) {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  const index = Number(b.dataset.list), l = shownLists[index], v = viewOf(l.title), act = b.dataset.act;
+  if (act === "prev") v.page--;
+  if (act === "next") v.page++;
+  if (act === "all") v.all = !v.all;
+  if (act === "chart") v.chart = !v.chart;
+  b.closest(".rank-card").outerHTML = listHtml(l, index);
+}
+
+// Shows which file name each team needs, and which logos are already there.
+function logoChecklist() {
+  const teams = [...new Map(state.matches.flatMap(m => [m.home_team, m.away_team]).map(n => [logoFile(n), n])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]));
+  if (!teams.length) return "";
+  return `<details class="rank-card logo-list"><summary>Team logos: file names</summary>
+    <p class="rank-note">Upload PNGs with these names to the <code>logos/</code> folder.</p>
+    <ul>${teams.map(([file, team]) => `<li><img class="team-logo" src="logos/${encodeURIComponent(file)}" alt="" onerror="this.replaceWith('✗')"><span>${escapeHtml(team)}</span><code>${escapeHtml(file)}</code></li>`).join("")}</ul></details>`;
 }
